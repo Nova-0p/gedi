@@ -1,0 +1,70 @@
+/*
+  DESIGN TOKENS
+  -------------
+  Every colour, font and spacing value in the app comes from here.
+  Change a value in this file and the whole site follows.
+
+  The palette is deliberately tiny:
+    two bases  -> Forest Ink + Warm Ivory
+    one accent -> Electric Lime (used sparingly, always with ink text on top)
+    one signal -> Ember (only for "full", errors and destructive actions)
+*/
+
+:root {
+  /* Colour */
+  --ink: #182c25;
+  --ink-2: #21392f; /* a raised surface on ink */
+  --ink-3: #2f4d40; /* lines and muted shapes on ink */
+  --ivory: #eae6da;
+  --ivory-2: #dfdacb; /* a sunken surface on ivory */
+  --paper: #f3f0e7; /* a raised surface on ivory */
+  --lime: #e5fc53;
+  --ember: #d9502f;
+
+  /* Ink at different strengths, for text and hairlines on ivory */
+  --ink-70: rgba(24, 44, 37, 0.7);
+  --ink-50: rgba(24, 44, 37, 0.5);
+  --line: rgba(24, 44, 37, 0.16);
+  --line-strong: rgba(24, 44, 37, 0.4);
+
+  /* Ivory at different strengths, for text and hairlines on ink */
+  --ivory-70: rgba(234, 230, 218, 0.7);
+  --ivory-50: rgba(234, 230, 218, 0.5);
+  --line-on-ink: rgba(234, 230, 218, 0.18);
+
+  /* Type families */
+  --font-display: 'Bricolage Grotesque Variable', 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: 'Instrument Serif', 'Times New Roman', serif;
+  --font-mono: 'DM Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-deva: 'Anek Devanagari', 'Kohinoor Devanagari', sans-serif;
+
+  /* Fluid type scale: clamp(min, preferred, max) grows with the viewport */
+  --text-xs: 0.72rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: clamp(1.125rem, 0.6vw + 1rem, 1.375rem);
+  --text-xl: clamp(1.5rem, 1.6vw + 1rem, 2.25rem);
+  --text-2xl: clamp(2rem, 3.4vw + 1rem, 4rem);
+  --text-3xl: clamp(2.75rem, 6.5vw + 1rem, 7.5rem);
+  --text-mega: clamp(4.5rem, 17vw, 19rem);
+
+  /* Spacing (multiples of 4px) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 4.5rem;
+  --space-9: 7rem;
+
+  /* Layout */
+  --gutter: clamp(1rem, 3.2vw, 3rem); /* page side padding */
+  --nav-height: 60px;
+  --radius: 2px; /* corners stay nearly square on purpose */
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}

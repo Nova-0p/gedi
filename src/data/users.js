@@ -6,12 +6,20 @@
 // `reputation.count` is the number of different people who have rated them.
 // Below 3 we show "Not enough reviews yet" instead of a score (see ReputationBlock).
 
-export const CURRENT_USER_ID = 'u-aditya'
+// DEMO ONLY: the one account that can log in until the backend exists.
+// A real app never keeps a password in frontend code — anyone can read this
+// file in the browser. Later the server checks the password instead
+// (POST /api/auth/login) and this object is deleted.
+export const DEMO_ACCOUNT = {
+  username: 'Aditya',
+  password: '1234',
+  userId: 'u-aditya', // which profile in USERS this login belongs to
+}
 
 export const USERS = [
   {
     id: 'u-aditya',
-    name: 'Aditya Sethi',
+    name: 'Aditya Singh',
     handle: 'aditya',
     occupation: 'Product designer',
     area: 'Cyber Hub, Gurugram',

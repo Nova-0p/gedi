@@ -1,0 +1,276 @@
+/*
+  LOGIN PAGE
+  ----------
+  A split screen: an ink brand panel on the left, the form on ivory on the
+  right. It uses the same tokens as everything else — ink, ivory, one lime
+  button — so it reads as part of the same site.
+
+  Sections in this file:
+    1. The two-column frame
+    2. Brand panel (rings, pins, headline)
+    3. Form panel
+    4. Smaller screens
+*/
+
+/* ==================== 1. Frame ==================== */
+
+.auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100svh;
+  background: var(--ivory);
+}
+
+/* ==================== 2. Brand panel ==================== */
+
+.auth__brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-7);
+  padding: var(--space-6) var(--gutter);
+  overflow: hidden; /* the rings are bigger than the panel on purpose */
+}
+.auth__logo {
+  /* The rings come later in the HTML, so they are painted on top of the
+     logo and would swallow its clicks. z-index lifts the logo above them. */
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+}
+
+/* Three circles and a dot: your search radius, seen from above. */
+.auth__rings {
+  position: absolute;
+  top: 43%;
+  left: 56%;
+  width: min(46vw, 42rem);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none; /* decoration only: clicks pass straight through */
+}
+.auth__rings i {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line-on-ink);
+  border-radius: 50%;
+  animation: auth-breathe 6s var(--ease-in-out) infinite;
+}
+.auth__rings i:nth-child(2) {
+  inset: 17%;
+  animation-delay: 0.4s;
+}
+/* the innermost ring is the lime one: the area you are searching */
+.auth__rings i:nth-child(3) {
+  inset: 34%;
+  border-color: var(--lime);
+  background: rgba(229, 252, 83, 0.07);
+  animation-delay: 0.8s;
+}
+/* the dot in the middle is you */
+.auth__rings::after {
+  content: '';
+  position: absolute;
+  inset: 48.6%;
+  background: var(--lime);
+  border-radius: 50%;
+}
+@keyframes auth-breathe {
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+/* Little plan labels sitting on the rings, like the pins on the landing page. */
+.auth__pin {
+  position: absolute;
+  display: flex;
+  gap: 0.7em;
+  padding: 0.45em 0.65em;
+  background: var(--ink);
+  border: 1px solid var(--lime);
+  font-size: 0.66rem;
+  white-space: nowrap;
+}
+.auth__pin b {
+  font-weight: 400;
+  color: var(--lime);
+}
+.auth__pin--one {
+  top: 39%;
+  left: 55%;
+}
+.auth__pin--two {
+  top: 22%;
+  left: 20%;
+}
+.auth__pin--three {
+  top: 77%;
+  left: 60%;
+}
+
+.auth__pitch {
+  position: relative; /* above the rings */
+  display: grid;
+  gap: var(--space-4);
+}
+.auth__kicker {
+  color: var(--lime);
+}
+.auth__headline {
+  max-width: 11em;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  font-stretch: 85%;
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.auth__headline .serif {
+  font-stretch: 100%;
+  color: var(--lime);
+}
+.auth__coords {
+  color: var(--ivory-50);
+}
+
+/* ==================== 3. Form panel ==================== */
+
+.auth__main {
+  display: grid;
+  place-items: center;
+  padding: var(--space-7) var(--gutter);
+}
+.auth__box {
+  display: grid;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: 26rem;
+  animation: auth-arrive 0.8s var(--ease-out) both;
+}
+/* the form slides up into place when the page opens */
+@keyframes auth-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.auth__head {
+  display: grid;
+  gap: var(--space-3);
+}
+.auth__title {
+  font-size: var(--text-2xl);
+  font-stretch: 85%;
+  line-height: 0.95;
+}
+.auth__title .serif {
+  font-stretch: 100%;
+}
+.auth__form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* a wrong login outlines both fields in the error colour */
+.auth__form .input[aria-invalid='true'] {
+  border-color: var(--ember);
+}
+
+/* The show/hide button sits inside the password field, on the right. */
+.auth__password {
+  position: relative;
+}
+.auth__password .input {
+  padding-right: 3.2rem; /* room for the button, so text never runs under it */
+}
+.auth__eye {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  color: var(--ink-70);
+  transition: color 0.2s;
+}
+.auth__eye:hover {
+  color: var(--ink);
+}
+.auth__eye:focus-visible {
+  outline-offset: -4px; /* keep the focus ring inside the field */
+}
+
+.auth__submit {
+  width: 100%;
+}
+
+.auth__demo {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px dashed var(--line-strong);
+  font-size: var(--text-sm);
+  color: var(--ink-70);
+}
+.auth__demo .label {
+  color: var(--ink);
+}
+.auth__demo code {
+  padding: 0.1em 0.4em;
+  background: var(--ivory-2);
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+
+.auth__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+.auth__links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  padding-block: 0.6em; /* a taller area to tap */
+  color: var(--ink-70);
+  transition: color 0.2s;
+}
+.auth__links a:hover {
+  color: var(--ink);
+}
+
+/* ==================== 4. Smaller screens ==================== */
+
+@media (max-width: 900px) {
+  /* One column: the brand panel becomes a short banner above the form. */
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .auth__brand {
+    gap: var(--space-6);
+    padding-block: var(--space-5);
+  }
+  .auth__rings {
+    top: 50%;
+    left: 82%;
+    width: 21rem;
+  }
+  /* there is only room for the rings, not the labels */
+  .auth__pin,
+  .auth__coords {
+    display: none;
+  }
+  .auth__headline {
+    font-size: var(--text-xl);
+  }
+  .auth__main {
+    align-items: start;
+    padding-block: var(--space-6) var(--space-7);
+  }
+}

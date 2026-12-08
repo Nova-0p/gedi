@@ -50,7 +50,20 @@ key); everything else works offline.
 | `/create` | Fill in the form and watch the preview update. Publishing takes you to the new plan. |
 | `/profile` | Edit your own profile. Then visit `/profile/u-ishita` to see "Not enough reviews yet". |
 
-You are signed in as a fictional person, **Aditya**. Everyone in the app is made up.
+Everyone in the app is made up. To log in, use the one demo account: username **Aditya**,
+password **1234** (the **Log in** button is in the top bar of every page).
+
+### Public and private pages
+
+| Who | Can open |
+| --- | --- |
+| Anyone | `/` (landing), `/login`, `/discover`, `/events/:id` |
+| Logged in only | `/create`, `/dashboard`, `/messages`, `/profile`, `/review/:id` |
+
+A visitor who opens a private page is sent to `/login` and brought back afterwards. On a
+plan's page a visitor sees the plan itself, but not who is going or the questions, and the
+join button reads **Log in to join**. The rules live in two small places: the route table in
+`App.jsx` and the gate in `components/layout/RequireAuth.jsx`.
 
 ---
 
@@ -67,6 +80,7 @@ gedi/
     │
     ├── pages/                 one file per screen
     │   ├── Landing.jsx            the immersive landing page (just a table of contents)
+    │   ├── Login.jsx              the split-screen login page
     │   ├── Discover.jsx           radius + list + map
     │   ├── EventDetails.jsx       one plan
     │   ├── CreateEvent.jsx        the "host a plan" form
@@ -78,7 +92,7 @@ gedi/
     │
     ├── components/            reusable pieces, grouped by where they are used
     │   ├── ui/                    Button, Logo, Avatar, Tag, Stars, SeatMeter, CategoryArt…
-    │   ├── layout/                AppLayout, AppNav, NotificationBell
+    │   ├── layout/                AppLayout, AppNav, NotificationBell, RequireAuth (the login gate)
     │   ├── events/                EventCard, EventMap, RadiusControl, JoinPanel, CommentSection, HostRequests
     │   ├── chat/                  ChatThread
     │   └── landing/               Story, Definition, ThisWeek, Rules, FinalCta, Marquee, LandingNav
@@ -98,7 +112,7 @@ gedi/
     │
     ├── data/                  the mock database: users, events, messages, notifications…
     ├── utils/                 pure helper functions: distances, dates, seat counting
-    ├── styles/                all CSS (tokens → base → ui → landing → app)
+    ├── styles/                all CSS (tokens → base → ui → landing → auth → app)
     │
     ├── animations/            scroll and motion logic for the landing page
     └── three/                 the 3D scene — the only folder that imports three.js
@@ -116,7 +130,7 @@ There is no state library. Four React contexts hold everything that more than on
 
 | Context | Holds | Main functions |
 | --- | --- | --- |
-| `UserContext` | who is signed in, everyone's public profile | `getUser`, `updateProfile` |
+| `UserContext` | who is logged in (`currentUser`, or `null` for a visitor), everyone's public profile | `login`, `logout`, `getUser`, `updateProfile` |
 | `NotificationsContext` | the bell's list, and short-lived toasts | `addNotification`, `showToast` |
 | `EventsContext` | every plan, with its members, comments and guest requests | `joinEvent`, `leaveEvent`, `createEvent`, `respondToJoinRequest`, `requestGuest`, `addComment`, `checkIn`, `submitReviews` |
 | `ChatContext` | messages per conversation, unread counts | `sendMessage`, `markRead` |
@@ -146,7 +160,8 @@ Search the code for `DEMO ONLY`. With no server there is nobody on the other sid
 
 - a host "approves" your join or guest request after a few seconds (`EventsContext`),
 - someone "replies" when you send a chat message (`ChatContext`),
-- the check-in code is shown as a hint under the input (`JoinPanel`).
+- the check-in code is shown as a hint under the input (`JoinPanel`),
+- logging in checks one hard-coded account, `DEMO_ACCOUNT` in `data/users.js` (`UserContext`).
 
 Each context function has a comment naming the API endpoint it stands in for
 (`// POST /api/events/:id/join`). When the backend exists, those functions become `fetch` calls
@@ -250,10 +265,11 @@ already mirrors its shapes, so a sensible order is:
 
 1. Express + MongoDB, a `GET /api/events/nearby` endpoint → replace the body of
    `useNearbyEvents` with a `fetch`.
-2. Real sign-up and login → `UserContext` reads the current user from the session.
+2. Real sign-up and login → `login()` in `UserContext` calls the server instead of checking
+   the hard-coded `DEMO_ACCOUNT` in `data/users.js`, which is then deleted.
 3. Move each `EventsContext` function to its endpoint. Seat checks must then happen on the
    server in a transaction — the comment above `approveIfSeatFree` explains why.
 4. Socket.IO → replace the fake replies in `ChatContext`.
 
-Not built yet on the frontend: sign-up/login screens, the moderator dashboard, and the
+Not built yet on the frontend: the sign-up screen, the moderator dashboard, and the
 host-side of check-in (opening a session and confirming the roster).

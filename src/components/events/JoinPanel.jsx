@@ -20,10 +20,12 @@ export default function JoinPanel({ event }) {
   const { currentUser } = useUser()
   const { joinEvent, leaveEvent, cancelEvent, hasReviewed } = useEvents()
 
-  const role = getMyRole(event, currentUser.id)
+  // A visitor who is not logged in has no id, so their role is 'none'.
+  const myId = currentUser ? currentUser.id : null
+  const role = getMyRole(event, myId)
   const phase = getPhase(event)
   const hasSeat = role === 'host' || role === 'confirmed'
-  const checkedIn = event.checkedIn.includes(currentUser.id)
+  const checkedIn = event.checkedIn.includes(myId)
 
   return (
     <div className="join">
@@ -66,6 +68,19 @@ export default function JoinPanel({ event }) {
         )
       }
       return <p className="join__status">This plan has finished.</p>
+    }
+
+    // ----- You are not logged in: look, but joining needs an account -----
+    if (!currentUser) {
+      return (
+        <>
+          {/* `state.from` brings them back to this plan after logging in */}
+          <Button to="/login" state={{ from: `/events/${event.id}` }} variant="lime" size="lg">
+            Log in to join <ArrowRight />
+          </Button>
+          <p className="muted join__hint">Browsing is open to everyone. Taking a seat needs an account.</p>
+        </>
+      )
     }
 
     // ----- You are the host -----

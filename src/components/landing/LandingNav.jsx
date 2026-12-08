@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight } from 'lucide-react'
 import Logo from '../ui/Logo.jsx'
+import { useUser } from '../../context/UserContext.jsx'
 
 /*
   The landing page's top bar. It floats over every section, so it has to
@@ -13,6 +14,7 @@ import Logo from '../ui/Logo.jsx'
 */
 export default function LandingNav() {
   const [theme, setTheme] = useState('dark')
+  const { isLoggedIn } = useUser()
 
   useEffect(() => {
     const sections = document.querySelectorAll('[data-nav]')
@@ -43,9 +45,21 @@ export default function LandingNav() {
         <a href="#rules">House rules</a>
       </nav>
 
-      <Link to="/discover" className="lnav__cta label">
-        Open the map <ArrowUpRight size={15} />
-      </Link>
+      <div className="lnav__actions">
+        {/* Visitors get "Log in"; someone already logged in gets a way back to their plans. */}
+        {isLoggedIn ? (
+          <Link to="/dashboard" className="lnav__login label">
+            My plans
+          </Link>
+        ) : (
+          <Link to="/login" className="lnav__login label">
+            Log in
+          </Link>
+        )}
+        <Link to="/discover" className="lnav__cta label">
+          Open the map <ArrowUpRight size={15} />
+        </Link>
+      </div>
     </header>
   )
 }

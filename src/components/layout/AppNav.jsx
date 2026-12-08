@@ -1,7 +1,8 @@
-import { Link, NavLink } from 'react-router-dom'
-import { Compass, LayoutGrid, MessageCircle, Plus } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Compass, LayoutGrid, LogOut, MessageCircle, Plus } from 'lucide-react'
 import Logo from '../ui/Logo.jsx'
 import Avatar from '../ui/Avatar.jsx'
+import Button from '../ui/Button.jsx'
 import NotificationBell from './NotificationBell.jsx'
 import { useUser } from '../../context/UserContext.jsx'
 import { useChat } from '../../context/ChatContext.jsx'
@@ -14,6 +15,12 @@ import { useChat } from '../../context/ChatContext.jsx'
 
   <NavLink> is a <Link> that knows when it is the current page and adds
   the class "active" to itself.
+
+  The right-hand side depends on who is looking:
+  - logged in:  the bell, your avatar and a log-out button
+  - a visitor:  one "Log in" button
+  Visitors still see every link. Pressing a private one (Host, Dashboard,
+  Messages) takes them to the login page first — see RequireAuth.jsx.
 */
 const LINKS = [
   { to: '/discover', label: 'Discover', icon: Compass },
@@ -23,8 +30,9 @@ const LINKS = [
 ]
 
 export default function AppNav() {
-  const { currentUser } = useUser()
+  const { currentUser, isLoggedIn, logout } = useUser()
   const { totalUnread } = useChat()
+  const location = useLocation()
 
   return (
     <header className="nav">
@@ -37,7 +45,7 @@ export default function AppNav() {
           <NavLink key={link.to} to={link.to} className="nav__link">
             <link.icon size={18} aria-hidden="true" />
             <span>{link.label}</span>
-            {link.to === '/messages' && totalUnread > 0 && (
+            {link.to === '/messages' && isLoggedIn && totalUnread > 0 && (
               <span className="nav__badge" aria-label={`${totalUnread} unread`}>
                 {totalUnread}
               </span>
@@ -46,12 +54,26 @@ export default function AppNav() {
         ))}
       </nav>
 
-      <div className="nav__right">
-        <NotificationBell />
-        <Link to="/profile" className="nav__me" aria-label="Your profile">
-          <Avatar user={currentUser} size={34} />
-        </Link>
-      </div>
+      {isLoggedIn ? (
+        <div className="nav__right">
+          <NotificationBell />
+          <Link to="/profile" className="nav__me" aria-label="Your profile">
+            <Avatar user={currentUser} size={34} />
+          </Link>
+          {/* If this page is private, RequireAuth notices the logout and
+              shows the login page. A public page simply stays open. */}
+          <button type="button" className="nav__logout" onClick={logout} aria-label="Log out" title="Log out">
+            <LogOut size={18} />
+          </button>
+        </div>
+      ) : (
+        <div className="nav__right">
+          {/* `state.from` brings the visitor back to this page afterwards */}
+          <Button to="/login" state={{ from: location.pathname }} variant="ink" size="sm">
+            Log in
+          </Button>
+        </div>
+      )}
     </header>
   )
 }

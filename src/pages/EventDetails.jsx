@@ -27,7 +27,7 @@ import { getAttendeeIds, getMyRole, getPhase } from '../utils/events.js'
 export default function EventDetails() {
   const { eventId } = useParams()
   const { getEvent } = useEvents()
-  const { currentUser, getUser } = useUser()
+  const { currentUser, isLoggedIn, getUser } = useUser()
   const { showToast } = useNotifications()
 
   const event = getEvent(eventId)
@@ -46,7 +46,10 @@ export default function EventDetails() {
   }
 
   const host = getUser(event.hostId)
-  const role = getMyRole(event, currentUser.id)
+  // This page is public. A visitor who is not logged in has no id, so
+  // their role is 'none' and the members-only parts below stay closed.
+  const myId = currentUser ? currentUser.id : null
+  const role = getMyRole(event, myId)
   const phase = getPhase(event)
   const hasSeat = role === 'host' || role === 'confirmed'
   const attendees = getAttendeeIds(event).map(getUser)
@@ -122,24 +125,42 @@ export default function EventDetails() {
             <h2 className="section-title">
               <Users size={16} /> Who is going <span className="label muted">{attendees.length}</span>
             </h2>
-            <ul className="people">
-              {attendees.map((person) => (
-                <li key={person.id}>
-                  <Link to={`/profile/${person.id}`} className="person">
-                    <Avatar user={person} size={40} />
-                    <span>
-                      <strong>{person.id === currentUser.id ? 'You' : person.name}</strong>
-                      <span className="label muted">
-                        {person.id === event.hostId ? 'Host' : person.occupation}
+            {/* Visitors see how many people are going, but not who. */}
+            {isLoggedIn ? (
+              <ul className="people">
+                {attendees.map((person) => (
+                  <li key={person.id}>
+                    <Link to={`/profile/${person.id}`} className="person">
+                      <Avatar user={person} size={40} />
+                      <span>
+                        <strong>{person.id === myId ? 'You' : person.name}</strong>
+                        <span className="label muted">
+                          {person.id === event.hostId ? 'Host' : person.occupation}
+                        </span>
                       </span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">Log in to see who is going.</p>
+            )}
           </section>
 
-          <CommentSection event={event} />
+          {/* The question thread is for people with an account. */}
+          {isLoggedIn ? (
+            <CommentSection event={event} />
+          ) : (
+            <section className="comments">
+              <h2 className="section-title">
+                Questions <span className="label muted">{event.comments.length}</span>
+              </h2>
+              <p className="muted comments__note">Log in to read the questions and ask your own.</p>
+              <Button to="/login" state={{ from: `/events/${event.id}` }} variant="line">
+                Log in
+              </Button>
+            </section>
+          )}
         </div>
 
         {/* ---------- right: the action box ---------- */}

@@ -92,11 +92,45 @@
 .footer__links a:hover::after {
   transform: scaleX(1);
 }
+/* the two buttons on the right: "Log in" and "Open the map" */
+.lnav__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* "Log in" is the quieter of the two: an outline, not a filled button */
+.lnav__login {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.75em 1em;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    border-color 0.2s;
+}
+/* over the 3D city it needs the same ink backing as the logo */
+.lnav--dark .lnav__login {
+  background: var(--ink);
+}
+.lnav--dark .lnav__login:hover {
+  background: var(--ivory);
+  border-color: var(--ivory);
+  color: var(--ink);
+}
+.lnav--light .lnav__login:hover,
+.lnav--lime .lnav__login:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ivory);
+}
 .lnav__cta {
   display: inline-flex;
   align-items: center;
   gap: 0.5em;
   padding: 0.75em 1em;
+  white-space: nowrap;
   background: var(--lime);
   color: var(--ink);
   border: 1px solid var(--lime);
@@ -457,6 +491,10 @@
   text-align: right;
 }
 .week__strip {
+  /* `position: relative` keeps the hidden .sr-only labels (inside each
+     seat meter) within this scrolling strip. Without it they sit in the
+     page itself, far off to the right, and the whole page scrolls sideways. */
+  position: relative;
   display: flex;
   gap: var(--space-5);
   padding: var(--space-5) var(--gutter) var(--space-6);
@@ -767,6 +805,24 @@
   }
   .rule {
     gap: var(--space-2);
+  }
+}
+
+/* The narrowest phones: the logo and both nav buttons must share one row,
+   so the buttons lose their arrow and some padding. */
+@media (max-width: 400px) {
+  .lnav {
+    gap: var(--space-3);
+  }
+  .lnav__actions {
+    gap: var(--space-1);
+  }
+  .lnav__login,
+  .lnav__cta {
+    padding-inline: 0.6em;
+  }
+  .lnav__cta svg {
+    display: none;
   }
 }
 

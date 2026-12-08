@@ -35,7 +35,9 @@ export function EventsProvider({ children }) {
   // Timers for the fake host replies, so we can cancel one if you withdraw.
   const replyTimers = useRef({})
 
-  const myId = currentUser.id
+  // null while nobody is logged in. Every function below that uses it is
+  // only reachable from a button a logged-in person can see.
+  const myId = currentUser ? currentUser.id : null
 
   function getEvent(eventId) {
     return events.find((event) => event.id === eventId)

@@ -20,7 +20,9 @@ import { formatCost, getMyRole, getPhase } from '../../utils/events.js'
 export default function EventCard({ event, number, isActive, onHover, children }) {
   const { currentUser, getUser } = useUser()
   const host = getUser(event.hostId)
-  const role = getMyRole(event, currentUser.id)
+  // `currentUser?.id` gives undefined for a visitor who is not logged in,
+  // and getMyRole then answers 'none' — so no "You host" tags for them.
+  const role = getMyRole(event, currentUser?.id)
   const phase = getPhase(event)
 
   return (

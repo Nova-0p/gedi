@@ -22,4 +22,6 @@ export const env = {
   PORT: Number(process.env.PORT) || 4000,
   MONGODB_URI: process.env.MONGODB_URI,
   JWT_SECRET: process.env.JWT_SECRET,
+  // true while the site is a prototype: it keeps itself filled with demo data (src/demo/demoMode.js)
+  DEMO_MODE: process.env.DEMO_MODE === 'true',
 }

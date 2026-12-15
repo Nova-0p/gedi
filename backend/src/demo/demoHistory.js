@@ -1,5 +1,5 @@
 // Demo history: a few plans that finished a while ago, plus the anonymous ratings
-// people gave each other afterwards. Used by seed.js.
+// people gave each other afterwards. Used by resetDemoData.js.
 //
 // Why: without past ratings, every profile shows "no reviews yet" and the
 // reputation (stars + top tags) never appears in a demo.

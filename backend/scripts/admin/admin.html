@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Gedi admin</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 14px/1.5 system-ui, sans-serif;
+      background: #f6f5f2;
+      color: #1d1d1b;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 16px 24px;
+      background: #1d1d1b;
+      color: #fff;
+    }
+    header h1 { margin: 0; font-size: 18px; }
+    .stats { display: flex; gap: 20px; color: #c9c7c0; }
+    .stats b { color: #fff; font-size: 16px; }
+    .spacer { flex: 1; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      gap: 20px;
+      padding: 20px 24px;
+    }
+    section {
+      background: #fff;
+      border: 1px solid #e2e0da;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    section h2 {
+      margin: 0;
+      padding: 12px 16px;
+      font-size: 15px;
+      border-bottom: 1px solid #e2e0da;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #efede8; }
+    th { font-size: 12px; color: #6b6a65; font-weight: 600; }
+    tr.selected td { background: #fff6e0; }
+    td.title { font-weight: 600; }
+    .muted { color: #6b6a65; }
+    .tag { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #e8f3ea; color: #1f6b33; }
+    .tag.cancelled { background: #fbe9e7; color: #a33a26; }
+    button {
+      font: inherit;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #cfccc4;
+      background: #fff;
+      cursor: pointer;
+    }
+    button:hover { background: #f1efea; }
+    button.danger { border-color: #e0a99c; color: #a33a26; }
+    button.danger:hover { background: #fbe9e7; }
+    header button { background: transparent; color: #fff; border-color: #5c5b56; }
+    header button:hover { background: #33322f; }
+    header button.danger { color: #ffb4a3; border-color: #a33a26; }
+    .message { padding: 10px 16px; border-bottom: 1px solid #efede8; display: flex; gap: 12px; }
+    .message .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+    .empty { padding: 24px 16px; color: #6b6a65; }
+    #error {
+      display: none;
+      margin: 16px 24px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: #fbe9e7;
+      color: #a33a26;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Gedi admin</h1>
+    <div class="stats" id="stats"></div>
+    <div class="spacer"></div>
+    <button onclick="refresh()">Refresh</button>
+    <button onclick="resetDemo()">Reset demo data</button>
+    <button class="danger" onclick="clearDatabase(true)">Clear plans &amp; chats</button>
+    <button class="danger" onclick="clearDatabase(false)">Clear everything</button>
+  </header>
+
+  <div id="error"></div>
+
+  <main>
+    <section>
+      <h2>Plans</h2>
+      <div id="events"></div>
+    </section>
+    <section>
+      <h2 id="chat-title">Chat</h2>
+      <div id="chat"><p class="empty">Click "View chat" on a plan to see its messages.</p></div>
+    </section>
+  </main>
+
+  <script>
+    // Which plan's chat is open on the right (null when none is).
+    let openEvent = null
+
+    // Makes an element. We always put text in with textContent, never as HTML,
+    // so a message someone wrote can never run code on this page.
+    function el(tag, props = {}, ...children) {
+      const element = document.createElement(tag)
+      Object.assign(element, props)
+      element.append(...children)
+      return element
+    }
+
+    // Calls our own API and turns its answer into data, or shows its error.
+    async function api(method, url) {
+      const response = await fetch(url, { method })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.message || 'Something went wrong.')
+      return data
+    }
+
+    function showError(error) {
+      const box = document.getElementById('error')
+      box.textContent = error ? error.message : ''
+      box.style.display = error ? 'block' : 'none'
+    }
+
+    function formatDate(value) {
+      return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    }
+
+    async function loadStats() {
+      const stats = await api('GET', '/api/stats')
+      document.getElementById('stats').replaceChildren(
+        el('span', {}, el('b', { textContent: stats.users }), ' users'),
+        el('span', {}, el('b', { textContent: stats.events }), ' plans'),
+        el('span', {}, el('b', { textContent: stats.messages }), ' messages'),
+      )
+    }
+
+    async function loadEvents() {
+      const events = await api('GET', '/api/events')
+      const box = document.getElementById('events')
+
+      if (events.length === 0) {
+        box.replaceChildren(el('p', { className: 'empty', textContent: 'No plans.' }))
+        return
+      }
+
+      const rows = events.map((event) => {
+        const row = el(
+          'tr',
+          { className: openEvent && openEvent.id === event.id ? 'selected' : '' },
+          el('td', { className: 'title', textContent: event.title }),
+          el('td', { className: 'muted', textContent: event.host }),
+          el('td', { className: 'muted', textContent: formatDate(event.startAt) }),
+          el('td', {}, el('span', { className: `tag ${event.status}`, textContent: event.status })),
+          el('td', { textContent: event.members }),
+          el('td', { textContent: event.messages }),
+          el(
+            'td',
+            {},
+            el('button', { textContent: 'View chat', onclick: () => openChat(event) }),
+            ' ',
+            el('button', { className: 'danger', textContent: 'Delete', onclick: () => deleteEvent(event) }),
+          ),
+        )
+        return row
+      })
+
+      const head = el(
+        'tr',
+        {},
+        ...['Title', 'Host', 'Starts', 'Status', 'Members', 'Messages', ''].map((name) =>
+          el('th', { textContent: name }),
+        ),
+      )
+      box.replaceChildren(el('table', {}, el('thead', {}, head), el('tbody', {}, ...rows)))
+    }
+
+    async function openChat(event) {
+      openEvent = event
+      const messages = await api('GET', `/api/events/${event.id}/messages`)
+
+      const title = document.getElementById('chat-title')
+      title.replaceChildren(`Chat: ${event.title}`, el('span', { className: 'spacer' }))
+      if (messages.length > 0) {
+        title.append(
+          el('button', { className: 'danger', textContent: 'Delete all', onclick: () => deleteChat(event) }),
+        )
+      }
+
+      const box = document.getElementById('chat')
+      if (messages.length === 0) {
+        box.replaceChildren(el('p', { className: 'empty', textContent: 'No messages in this chat.' }))
+      } else {
+        box.replaceChildren(
+          ...messages.map((message) =>
+            el(
+              'div',
+              { className: 'message' },
+              el(
+                'div',
+                { className: 'text' },
+                el('b', { textContent: message.sender }),
+                el('span', { className: 'muted', textContent: ` · ${formatDate(message.sentAt)}` }),
+                el('div', { textContent: message.body }),
+              ),
+              el('button', { className: 'danger', textContent: 'Delete', onclick: () => deleteMessage(message) }),
+            ),
+          ),
+        )
+      }
+      await loadEvents() // to highlight the open plan
+    }
+
+    function closeChat() {
+      openEvent = null
+      document.getElementById('chat-title').textContent = 'Chat'
+      document.getElementById('chat').replaceChildren(
+        el('p', { className: 'empty', textContent: 'Click "View chat" on a plan to see its messages.' }),
+      )
+    }
+
+    async function refresh() {
+      try {
+        showError(null)
+        await loadStats()
+        if (openEvent) await openChat(openEvent)
+        else await loadEvents()
+      } catch (error) {
+        showError(error)
+      }
+    }
+
+    // Each delete asks first, does it, then reloads the page's lists.
+    async function act(question, method, url, afterwards) {
+      if (!confirm(question)) return
+      try {
+        await api(method, url)
+        if (afterwards) afterwards()
+        await refresh()
+      } catch (error) {
+        showError(error)
+      }
+    }
+
+    function deleteEvent(event) {
+      act(
+        `Delete "${event.title}" with its chat, reviews and notifications? This cannot be undone.`,
+        'DELETE',
+        `/api/events/${event.id}`,
+        () => { if (openEvent && openEvent.id === event.id) closeChat() },
+      )
+    }
+
+    function deleteChat(event) {
+      act(`Delete all messages in "${event.title}"?`, 'DELETE', `/api/events/${event.id}/messages`)
+    }
+
+    function deleteMessage(message) {
+      act(`Delete this message from ${message.sender}?`, 'DELETE', `/api/messages/${message.id}`)
+    }
+
+    function resetDemo() {
+      act(
+        'Replace EVERYTHING in the live database with fresh demo plans and chats? Accounts and plans that visitors made will be deleted.',
+        'PUT',
+        '/api/demo-data',
+        closeChat,
+      )
+    }
+
+    function clearDatabase(keepUsers) {
+      const what = keepUsers
+        ? 'every plan, chat message, review, notification and report (accounts stay)'
+        : 'EVERYTHING, including every user account'
+      // A typed word instead of one click, because this is the biggest delete there is.
+      const answer = prompt(`This deletes ${what} from the LIVE database.\n\nType DELETE to confirm.`)
+      if (answer !== 'DELETE') return
+      act('Last check: really clear it?', 'DELETE', `/api/database?keepUsers=${keepUsers}`, closeChat)
+    }
+
+    refresh()
+
+    // Reload the lists every 10 seconds, so new plans and messages appear on
+    // their own. Skipped while this tab is hidden, to leave the database alone.
+    setInterval(() => {
+      if (document.visibilityState === 'visible') refresh()
+    }, 10000)
+  </script>
+</body>
+</html>

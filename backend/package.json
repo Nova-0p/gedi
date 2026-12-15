@@ -5,7 +5,8 @@
     "test": "vitest run",
     "dev": "node --env-file=.env --watch src/server.js",
     "start": "node src/server.js",
-    "seed": "node --env-file=.env scripts/seed.js"
+    "seed": "node --env-file=.env scripts/seed.js",
+    "admin": "node --env-file=admin.env scripts/admin/admin.js"
   },
   "type": "module",
   "dependencies": {

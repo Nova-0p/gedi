@@ -1,20 +1,12 @@
 // Mock people. Everyone here is fictional.
+// The backend's seed script (backend/scripts/seed.js) turns them into real
+// accounts, each with the password "gedi1234".
 //
 // Notice what is NOT here: no email, no phone number, no address.
 // A public profile only ever carries what its owner chose to show.
 //
 // `reputation.count` is the number of different people who have rated them.
 // Below 3 we show "Not enough reviews yet" instead of a score (see ReputationBlock).
-
-// DEMO ONLY: the one account that can log in until the backend exists.
-// A real app never keeps a password in frontend code — anyone can read this
-// file in the browser. Later the server checks the password instead
-// (POST /api/auth/login) and this object is deleted.
-export const DEMO_ACCOUNT = {
-  username: 'Aditya',
-  password: '1234',
-  userId: 'u-aditya', // which profile in USERS this login belongs to
-}
 
 export const USERS = [
   {

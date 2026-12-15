@@ -7,20 +7,22 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import Stars from '../components/ui/Stars.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { useEvents } from '../context/EventsContext.jsx'
+import { useEvent } from '../hooks/useEvent.js'
 import { REVIEW_TAGS } from '../data/categories.js'
-import { getPhase } from '../utils/events.js'
+import { canStillReview, getPhase } from '../utils/events.js'
 
 /*
   REVIEW — anonymous ratings after a plan.
 
-  The trust rules, all checked here before the form is shown:
-    1. the plan must be over
+  The trust rules, checked here before the form is shown
+  (and checked again by the server, which has the final say):
+    1. the plan must be over, at most 7 days ago
     2. YOU must have checked in (no-shows cannot review)
     3. you can only rate people who ALSO checked in
     4. one go per plan
 
   The form state is an object keyed by the person being rated:
-    { 'u-kabir': { overall: 5, reliability: 4, respect: 5, tags: [], note: '' }, … }
+    { '<a user id>': { overall: 5, reliability: 4, respect: 5, tags: [], note: '' }, … }
 */
 
 const BLANK = { overall: 0, reliability: 0, respect: 0, tags: [], note: '' }
@@ -28,14 +30,17 @@ const BLANK = { overall: 0, reliability: 0, respect: 0, tags: [], note: '' }
 export default function Review() {
   const { eventId } = useParams()
   const { currentUser, getUser } = useUser()
-  const { getEvent, submitReviews, hasReviewed } = useEvents()
+  const { submitReviews, hasReviewed } = useEvents()
+  const { event, status } = useEvent(eventId)
   const [ratings, setRatings] = useState({})
+  const [isSending, setIsSending] = useState(false)
 
-  const event = getEvent(eventId)
+  if (!event && status === 'loading') return <p className="loading label">Loading…</p>
 
   // ----- the rules -----
   if (!event) return <Blocked title="We can't find that plan." />
   if (getPhase(event) !== 'past') return <Blocked title="Ratings open once the plan is over." />
+  if (!canStillReview(event)) return <Blocked title="The 7 days to rate this plan are over." />
   if (!event.checkedIn.includes(currentUser.id)) {
     return <Blocked title="Only people who checked in can rate." text="Joining a plan is not the same as showing up." />
   }
@@ -84,12 +89,15 @@ export default function Review() {
   // You do not have to rate everyone — but each rating needs an overall score.
   const completed = people.filter((person) => ratingFor(person.id).overall > 0)
 
-  function handleSubmit(submitEvent) {
+  async function handleSubmit(submitEvent) {
     submitEvent.preventDefault()
-    submitReviews(
+    setIsSending(true)
+    // When it works, hasReviewed() turns true and the "Sent" screen above takes over.
+    await submitReviews(
       event.id,
       completed.map((person) => ({ revieweeId: person.id, ...ratingFor(person.id) })),
     )
+    setIsSending(false)
   }
 
   return (
@@ -188,7 +196,7 @@ export default function Review() {
           <p className="label muted">
             {completed.length} of {people.length} rated
           </p>
-          <Button type="submit" variant="lime" size="lg" disabled={completed.length === 0}>
+          <Button type="submit" variant="lime" size="lg" disabled={completed.length === 0 || isSending}>
             Send ratings
           </Button>
         </div>

@@ -293,6 +293,10 @@ input[type='radio'] {
 .discover .empty {
   margin: var(--space-5);
 }
+/* "Looking around…" and error lines above the list */
+.discover__message {
+  padding: var(--space-5) var(--space-5) 0;
+}
 .discover__map {
   position: relative;
   min-width: 0;
@@ -475,6 +479,19 @@ input[type='radio'] {
 }
 .card.is-active {
   box-shadow: inset 4px 0 0 var(--lime);
+}
+/* Clicked on the map: a lime wash and a dark edge that stays until another pin is clicked. */
+.card.is-picked {
+  background: color-mix(in srgb, var(--lime) 35%, var(--paper));
+  box-shadow:
+    inset 6px 0 0 var(--ink),
+    inset 0 0 0 1px var(--ink);
+  animation: card-flash 0.8s ease-out;
+}
+@keyframes card-flash {
+  from {
+    background: var(--lime);
+  }
 }
 .card__link {
   display: grid;

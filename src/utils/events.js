@@ -45,6 +45,17 @@ export function getPhase(event) {
   return 'past'
 }
 
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
+
+/**
+ * Can people still rate each other for this plan? Ratings open when it ends
+ * and close 7 days later. (The server checks this rule again.)
+ */
+export function canStillReview(event) {
+  if (getPhase(event) !== 'past') return false
+  return Date.now() - new Date(event.endAt).getTime() <= SEVEN_DAYS_MS
+}
+
 /** Everyone holding a seat: the host first, then confirmed members. */
 export function getAttendeeIds(event) {
   const confirmed = event.members
@@ -57,7 +68,7 @@ export function formatCost(cost) {
   return cost > 0 ? `₹${cost}` : 'Free'
 }
 
-/** A short unique id for new mock records, e.g. "cmt-k3j9x2". */
+/** A short random id, e.g. "toast-k3j9x2". Used to tell toasts apart. */
 export function makeId(prefix) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`
 }

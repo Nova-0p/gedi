@@ -5,7 +5,6 @@ import EmptyState from '../components/ui/EmptyState.jsx'
 import EventCard from '../components/events/EventCard.jsx'
 import EventMap from '../components/events/EventMap.jsx'
 import RadiusControl from '../components/events/RadiusControl.jsx'
-import { useEvents } from '../context/EventsContext.jsx'
 import { useNearbyEvents } from '../hooks/useNearbyEvents.js'
 import { useGeolocation } from '../hooks/useGeolocation.js'
 import { AREAS, DEFAULT_AREA, RADIUS_STEPS } from '../data/areas.js'
@@ -15,12 +14,10 @@ import { CATEGORIES } from '../data/categories.js'
   DISCOVER — the main screen: a radius, a list and a map.
 
   All the search settings are plain state in this component. Every time one
-  changes, React re-renders, useNearbyEvents works out the new list, and
-  both the list and the map receive it as props. One source of truth,
-  two views of it.
+  changes, useNearbyEvents asks the server for the new list, and both the
+  list and the map receive it as props. One source of truth, two views of it.
 */
 export default function Discover() {
-  const { events } = useEvents()
 
   // ----- search settings -----
   const [areaId, setAreaId] = useState(DEFAULT_AREA.id)
@@ -30,7 +27,8 @@ export default function Discover() {
   const [sortBy, setSortBy] = useState('distance')
 
   // ----- view state -----
-  const [activeId, setActiveId] = useState(null)
+  const [activeId, setActiveId] = useState(null) // follows the mouse (hover)
+  const [pickedId, setPickedId] = useState(null) // the pin you clicked on the map
   const [mobileView, setMobileView] = useState('list') // phones show one at a time
 
   // The search centre is either a chosen area or the device's real position.
@@ -38,7 +36,7 @@ export default function Discover() {
   const usingDevice = areaId === 'device' && geolocation.position
   const center = usingDevice ? geolocation.position : AREAS.find((area) => area.id === areaId) || DEFAULT_AREA
 
-  const nearby = useNearbyEvents({ events, center, radiusKm, category, onlyOpen, sortBy })
+  const { events: nearby, loading, error } = useNearbyEvents({ center, radiusKm, category, onlyOpen, sortBy })
 
   function handleLocate() {
     geolocation.locate()
@@ -48,9 +46,14 @@ export default function Discover() {
   // A pin was clicked: highlight its card and bring it into view.
   function handleSelect(eventId) {
     setActiveId(eventId)
+    setPickedId(eventId)
     setMobileView('list')
-    const card = document.getElementById(`card-${eventId}`)
-    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // Wait one tick so the list is visible again (phones hide it on the map
+    // view) before we scroll to the card.
+    setTimeout(() => {
+      const card = document.getElementById(`card-${eventId}`)
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 0)
   }
 
   function widenRadius() {
@@ -138,7 +141,11 @@ export default function Discover() {
           </div>
         </header>
 
-        {nearby.length > 0 ? (
+        {error && <p className="field__error discover__message">{error}</p>}
+
+        {loading && nearby.length === 0 && !error ? (
+          <p className="label muted discover__message">Looking around…</p>
+        ) : nearby.length > 0 ? (
           <ul className="discover__list">
             {nearby.map((event, index) => (
               <li key={event.id}>
@@ -146,6 +153,7 @@ export default function Discover() {
                   event={event}
                   number={String(index + 1).padStart(2, '0')}
                   isActive={event.id === activeId}
+                  isPicked={event.id === pickedId}
                   onHover={setActiveId}
                 />
               </li>

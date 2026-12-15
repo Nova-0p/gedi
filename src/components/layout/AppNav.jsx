@@ -5,7 +5,6 @@ import Avatar from '../ui/Avatar.jsx'
 import Button from '../ui/Button.jsx'
 import NotificationBell from './NotificationBell.jsx'
 import { useUser } from '../../context/UserContext.jsx'
-import { useChat } from '../../context/ChatContext.jsx'
 
 /*
   App navigation.
@@ -31,7 +30,6 @@ const LINKS = [
 
 export default function AppNav() {
   const { currentUser, isLoggedIn, logout } = useUser()
-  const { totalUnread } = useChat()
   const location = useLocation()
 
   return (
@@ -45,11 +43,6 @@ export default function AppNav() {
           <NavLink key={link.to} to={link.to} className="nav__link">
             <link.icon size={18} aria-hidden="true" />
             <span>{link.label}</span>
-            {link.to === '/messages' && isLoggedIn && totalUnread > 0 && (
-              <span className="nav__badge" aria-label={`${totalUnread} unread`}>
-                {totalUnread}
-              </span>
-            )}
           </NavLink>
         ))}
       </nav>

@@ -6,10 +6,11 @@ import { timeAgo } from '../../utils/dates.js'
 
 /*
   The bell in the nav bar, with a dropdown list of notifications.
-  Opening it marks everything as read.
+  Opening it fetches the latest ones from the server; closing it marks
+  everything as read.
 */
 export default function NotificationBell() {
-  const { notifications, unreadCount, markAllRead } = useNotifications()
+  const { notifications, unreadCount, loadNotifications, markAllRead } = useNotifications()
   const [isOpen, setIsOpen] = useState(false)
   const wrapperRef = useRef(null)
 
@@ -34,7 +35,11 @@ export default function NotificationBell() {
 
   function toggle() {
     // When closing, clear the unread dots — the person has now seen them.
-    if (isOpen) markAllRead()
+    if (isOpen) {
+      markAllRead()
+    } else {
+      loadNotifications()
+    }
     setIsOpen(!isOpen)
   }
 
@@ -54,6 +59,7 @@ export default function NotificationBell() {
       {isOpen && (
         <div className="bell__panel">
           <p className="label bell__title">Notifications</p>
+          {notifications.length === 0 && <p className="bell__item muted">Nothing yet.</p>}
           <ul>
             {notifications.map((item) => (
               <li key={item.id}>

@@ -5,7 +5,15 @@ import SeatMeter from '../ui/SeatMeter.jsx'
 import HostRequests from './HostRequests.jsx'
 import { useUser } from '../../context/UserContext.jsx'
 import { useEvents } from '../../context/EventsContext.jsx'
-import { formatCost, getMembership, getMyRole, getPhase, seatsTaken, spotsLeft } from '../../utils/events.js'
+import {
+  canStillReview,
+  formatCost,
+  getMembership,
+  getMyRole,
+  getPhase,
+  seatsTaken,
+  spotsLeft,
+} from '../../utils/events.js'
 
 /*
   The action box on an event page. What it shows depends on two things:
@@ -55,7 +63,7 @@ export default function JoinPanel({ event }) {
     }
 
     if (phase === 'past') {
-      if (hasSeat && checkedIn) {
+      if (hasSeat && checkedIn && canStillReview(event)) {
         return hasReviewed(event.id) ? (
           <p className="join__status">Ratings sent. Thanks for showing up.</p>
         ) : (
@@ -88,6 +96,13 @@ export default function JoinPanel({ event }) {
       return (
         <>
           <p className="join__status">You are hosting this.</p>
+          {/* Only the host receives the code. They show it at the venue so people can check in. */}
+          {phase === 'live' && (
+            <div className="checkin">
+              <p className="label">Check-in code — show it to your group</p>
+              <p className="join__big">{event.checkInCode}</p>
+            </div>
+          )}
           <HostRequests event={event} />
           <Button to={`/messages/${event.id}`} variant="ink">
             <MessageCircle /> Open group chat
@@ -166,15 +181,18 @@ function CheckInForm({ event, checkedIn }) {
   const { checkIn } = useEvents()
   const [code, setCode] = useState('')
   const [isWrong, setIsWrong] = useState(false)
+  const [isSending, setIsSending] = useState(false)
 
   if (checkedIn) {
     return <p className="join__checked label">✓ Checked in</p>
   }
 
-  function handleSubmit(submitEvent) {
+  async function handleSubmit(submitEvent) {
     submitEvent.preventDefault()
-    const worked = checkIn(event.id, code)
-    setIsWrong(!worked)
+    setIsSending(true)
+    const result = await checkIn(event.id, code)
+    setIsSending(false)
+    setIsWrong(result === 'wrong-code')
   }
 
   return (
@@ -193,13 +211,11 @@ function CheckInForm({ event, checkedIn }) {
           autoComplete="off"
           aria-invalid={isWrong}
         />
-        <Button type="submit" variant="lime" disabled={code.length < 4}>
+        <Button type="submit" variant="lime" disabled={code.length < 4 || isSending}>
           Check in
         </Button>
       </div>
       {isWrong && <p className="field__error">That code does not match. Ask the host to show it again.</p>}
-      {/* Only here because this is a demo with no real host standing next to you. */}
-      <p className="field__hint">Demo hint: the code is {event.checkInCode}.</p>
     </form>
   )
 }
@@ -233,10 +249,10 @@ function GuestRequestForm({ event }) {
     )
   }
 
-  function handleSubmit(submitEvent) {
+  async function handleSubmit(submitEvent) {
     submitEvent.preventDefault()
-    requestGuest(event.id, 1, note.trim())
-    setIsOpen(false)
+    const sent = await requestGuest(event.id, note.trim())
+    if (sent) setIsOpen(false)
   }
 
   return (

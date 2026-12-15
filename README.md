@@ -6,52 +6,63 @@
 pick a radius, find a small plan near you, join it, chat inside the app, show up, and rate each
 other anonymously afterwards.
 
-This folder is the **frontend only**. There is no server yet: all data is mock data held in
-React state, so it resets when you refresh. It is built to be read — the app code uses plain
-React (components, props, state, context, a few custom hooks) with comments explaining the
-decisions.
+This folder holds the **React frontend**, and the **backend** in `backend/` (Node.js, Express,
+MongoDB, Socket.IO — see [backend/README.md](backend/README.md)). Everything you do is saved on
+the server. It is built to be read — the app code uses plain React (components, props, state,
+context, a few custom hooks) with comments explaining the decisions.
 
 ---
 
 ## Run it
 
+The app needs its backend. Set it up once (a MongoDB database, `backend/.env`, `npm run seed`)
+as described in [backend/README.md](backend/README.md). Then, from this folder:
+
 ```bash
-./start.sh         # installs dependencies if needed, then opens http://localhost:5173
+./start.sh           # starts MongoDB if needed, installs packages if needed, then runs
+                     # the API (http://localhost:4000) and the frontend (opens
+                     # http://localhost:5173 in your browser), both in this terminal
+./start.sh build     # the same, but with a production build of the frontend
 ```
+
+Press Ctrl+C once to stop both.
+
+In VS Code you can also give each server its own terminal panel: **Terminal → Run Task… →
+Start Gedi** (defined in `.vscode/tasks.json` of the `FullStack` folder).
 
 Or by hand:
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:5173 — forwards /api and /socket.io to the backend
 ```
 
 ```bash
-npm run build      # production build into dist/
+npm run build      # production build into dist/ (in production the backend serves it)
 npm run preview    # serve that build locally
 ```
 
-You need Node 20 or newer. The map tiles load from the internet (OpenFreeMap, free, no API
-key); everything else works offline.
+You need Node 22 or newer. The map tiles load from the internet (OpenFreeMap, free, no API key).
 
 ---
 
 ## A five-minute tour
 
+After `npm run seed` in `backend/`, every demo person is a real account with the password
+**gedi1234** — log in as **aditya**, or kabir, tara, zoya, dev, mira, aryan, ishita, sam. You can
+also create your own account on the login page. Plan IDs are created by the database, so reach the
+plans below through Discover or the dashboard.
+
 | Go to | Try this |
 | --- | --- |
-| `/` | Scroll. The city, the radius ring, the pins and the camera are all driven by the scrollbar. Move the mouse over the city. |
-| `/discover` | Drag the radius slider from 1 to 50 km and watch the list and the map change together. Hover a row; click a numbered pin. |
-| `/events/evt-bowling` | Press **Ask to join**. The host "approves" after ~5 seconds, which unlocks the meeting point and the group chat. Then try **Bring a +1** and post a question. |
-| `/events/evt-run` | This plan is happening right now. Check in with the code `LOOP42`. |
-| `/review/evt-ramen` | A plan that ended yesterday. Rate the people who checked in. |
-| `/dashboard` | Open the **Hosting** tab and approve or decline the people asking to join your plan. |
-| `/messages` | Send a message — someone replies. Accept the message request at the top. |
-| `/create` | Fill in the form and watch the preview update. Publishing takes you to the new plan. |
-| `/profile` | Edit your own profile. Then visit `/profile/u-ishita` to see "Not enough reviews yet". |
-
-Everyone in the app is made up. To log in, use the one demo account: username **Aditya**,
-password **1234** (the **Log in** button is in the top bar of every page).
+| `/` | Scroll. The city, the radius ring, the pins and the camera are all driven by the scrollbar. The "this week" strip shows real plans from the server. |
+| `/discover` | Drag the radius slider from 1 to 50 km and watch the list and the map change together. Each change asks the server. |
+| *Saturday Night Bowling* | Log in as someone else and press **Ask to join**. Then log in as **kabir** (in another browser) and approve it from the bell or the dashboard. That unlocks the meeting point and the group chat. |
+| *5K loop + cold coffee* | Happening right now. As **aditya**, check in with the code `LOOP42`; as **tara**, the host, you see the code on the plan. |
+| `/dashboard` | As **aditya**, open the **Past** tab and rate the people from *Ramen run*, or the **Hosting** tab to approve the people asking to join *Catan & chai*. |
+| `/messages` | Open a group chat in two browsers as two members of the same plan: messages arrive live. |
+| `/create` | Fill in the form and watch the preview update. Publishing saves the plan and opens it. |
+| `/profile` | Edit your own profile; reload and it is still changed. |
 
 ### Public and private pages
 
@@ -72,11 +83,13 @@ join button reads **Log in to join**. The rules live in two small places: the ro
 ```
 gedi/
 ├── index.html                 the single HTML page; React mounts into <div id="root">
-├── vite.config.js
+├── vite.config.js             also forwards /api and /socket.io to the backend
 ├── public/                    files served as-is (favicon)
+├── backend/                   the server: Express, MongoDB, Socket.IO (see backend/README.md)
 └── src/
     ├── main.jsx               entry point: fonts, styles, router, context providers
     ├── App.jsx                the route table — which URL shows which page
+    ├── api/client.js          the one helper every request to the backend goes through
     │
     ├── pages/                 one file per screen
     │   ├── Landing.jsx            the immersive landing page (just a table of contents)
@@ -104,13 +117,15 @@ gedi/
     │   └── ChatContext.jsx
     │
     ├── hooks/                 small reusable pieces of logic
-    │   ├── useNearbyEvents.js     the radius search
+    │   ├── useNearbyEvents.js     the radius search (asks the server)
+    │   ├── useEvent.js            loads one plan when a page opens
+    │   ├── useReport.js           the "Report" buttons
     │   ├── useGeolocation.js
     │   ├── useInView.js
     │   ├── useMediaQuery.js
     │   └── useReducedMotion.js
     │
-    ├── data/                  the mock database: users, events, messages, notifications…
+    ├── data/                  fixed lists (areas, categories) and the demo data the backend seeds
     ├── utils/                 pure helper functions: distances, dates, seat counting
     ├── styles/                all CSS (tokens → base → ui → landing → auth → app)
     │
@@ -126,46 +141,45 @@ opening those two folders, and you can delete them without breaking a single app
 
 ## How the data flows
 
-There is no state library. Four React contexts hold everything that more than one page needs:
+The **backend is the source of truth**. Every request goes through one small helper,
+`src/api/client.js`: `api('/events/mine')`. It sends the login cookie automatically and throws an
+error carrying the server's friendly message when something is refused.
+
+Four React contexts hold what more than one page needs:
 
 | Context | Holds | Main functions |
 | --- | --- | --- |
-| `UserContext` | who is logged in (`currentUser`, or `null` for a visitor), everyone's public profile | `login`, `logout`, `getUser`, `updateProfile` |
-| `NotificationsContext` | the bell's list, and short-lived toasts | `addNotification`, `showToast` |
-| `EventsContext` | every plan, with its members, comments and guest requests | `joinEvent`, `leaveEvent`, `createEvent`, `respondToJoinRequest`, `requestGuest`, `addComment`, `checkIn`, `submitReviews` |
-| `ChatContext` | messages per conversation, unread counts | `sendMessage`, `markRead` |
+| `UserContext` | who is logged in (`currentUser`, from `GET /api/auth/me`), and a cache of the people we have seen | `login`, `register`, `logout`, `getUser`, `rememberPeople`, `updateProfile` |
+| `NotificationsContext` | the bell's list (from the server), and short-lived toasts | `loadNotifications`, `markAllRead`, `showToast` |
+| `EventsContext` | a cache of the plans we have fetched | `loadEvent`, `loadMyEvents`, `createEvent`, `joinEvent`, `leaveEvent`, `respondToJoinRequest`, `requestGuest`, `addComment`, `checkIn`, `submitReviews` |
+| `ChatContext` | the messages of the group chats you opened, and the Socket.IO connection | `openConversation`, `sendMessage` |
 
-A page reads from a context with a hook (`const { events, joinEvent } = useEvents()`) and calls
-its functions when something is clicked. Every function follows the same three steps:
+Every action follows the same three steps:
 
-1. look at the current data,
-2. check the rule (is there a free seat? am I the host?),
-3. save a changed **copy** — never edit an object in place, because React only re-renders when
-   it receives a new object.
+1. call the API (`POST /api/events/:id/join`),
+2. the server checks the rules (is there a free seat? am I the host?) and answers with the whole
+   updated plan,
+3. store that answer and show a toast — or show the server's message if it said no.
 
-The rules themselves (how seats are counted, whether a plan is upcoming / live / past) are
-small pure functions in `utils/events.js`, so every screen agrees on them.
+So the frontend never has to repeat a rule like "approving takes a seat". The small functions in
+`utils/events.js` (seat counts, upcoming / live / past) are only used to decide what to *show*;
+the server enforces the rules again.
 
-**One search, two views.** On Discover, the settings (area, radius, category…) are plain
-`useState`. `useNearbyEvents` turns them into a list, and that same list is handed to both the
-list and the map. Neither one keeps its own copy.
+Pages load their data when they open (`useEffect`) and show a loading, error or empty state:
+`hooks/useEvent.js` loads one plan, `hooks/useNearbyEvents.js` runs the radius search (it waits
+300 ms after the last slider change and ignores answers that arrive out of order).
 
-**Things that are derived, not stored.** A plan's seat count, its phase, and which chats you can
-see are all calculated on the spot from the event's members. Leaving a plan therefore removes
-its group chat automatically — there is nothing to keep in sync.
+**Things that are derived, not stored.** A plan's phase (upcoming, live, past) and which chats you
+can see are calculated on the spot. Leaving a plan therefore removes its group chat automatically —
+there is nothing to keep in sync.
 
-### What is faked
+**Live chat.** Loading and sending messages are normal requests. While you are logged in,
+`ChatContext` keeps one Socket.IO connection open, and the server uses it to push each new message
+to everyone who has that chat open.
 
-Search the code for `DEMO ONLY`. With no server there is nobody on the other side, so:
-
-- a host "approves" your join or guest request after a few seconds (`EventsContext`),
-- someone "replies" when you send a chat message (`ChatContext`),
-- the check-in code is shown as a hint under the input (`JoinPanel`),
-- logging in checks one hard-coded account, `DEMO_ACCOUNT` in `data/users.js` (`UserContext`).
-
-Each context function has a comment naming the API endpoint it stands in for
-(`// POST /api/events/:id/join`). When the backend exists, those functions become `fetch` calls
-and the pages do not need to change.
+`src/data/` still holds the demo people, plans and chats, but no screen reads them any more: the
+backend's seed script loads them into MongoDB. `areas.js` and `categories.js` are fixed lists that
+both sides use.
 
 ---
 
@@ -231,6 +245,7 @@ The landing page is the only experimental screen. The app screens are deliberate
 | `react`, `react-dom` | the UI library |
 | `react-router-dom` | pages and URLs without reloading |
 | `vite`, `@vitejs/plugin-react` | dev server and bundler |
+| `socket.io-client` | the live connection that delivers new chat messages |
 | `three`, `@react-three/fiber` | the 3D scene, written as React components |
 | `gsap` (+ ScrollTrigger) | links animation to the scroll position |
 | `lenis` | smooth scrolling on the landing page |
@@ -260,16 +275,8 @@ The landing page is the only experimental screen. The app screens are deliberate
 
 ## Where to go next
 
-The matching backend is described in `../Gedi_FullStack_Project_Blueprint.md`. The frontend
-already mirrors its shapes, so a sensible order is:
-
-1. Express + MongoDB, a `GET /api/events/nearby` endpoint → replace the body of
-   `useNearbyEvents` with a `fetch`.
-2. Real sign-up and login → `login()` in `UserContext` calls the server instead of checking
-   the hard-coded `DEMO_ACCOUNT` in `data/users.js`, which is then deleted.
-3. Move each `EventsContext` function to its endpoint. Seat checks must then happen on the
-   server in a transaction — the comment above `approveIfSeatFree` explains why.
-4. Socket.IO → replace the fake replies in `ChatContext`.
-
-Not built yet on the frontend: the sign-up screen, the moderator dashboard, and the
-host-side of check-in (opening a session and confirming the roster).
+The backend's [README](backend/README.md) explains how the server works, the full API, the tests and
+how to deploy. Sensible next steps after v1, in order: unread chat counts, a proper Content Security
+Policy, editing a plan, avatar upload, blocking, password reset by email, a small moderator page
+for reports, CI that runs the tests on every push, and direct messages between people who shared a
+plan.

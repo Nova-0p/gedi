@@ -5,7 +5,7 @@ import Button from '../ui/Button.jsx'
 import Tag from '../ui/Tag.jsx'
 import { useUser } from '../../context/UserContext.jsx'
 import { useEvents } from '../../context/EventsContext.jsx'
-import { useNotifications } from '../../context/NotificationsContext.jsx'
+import { useReport } from '../../hooks/useReport.js'
 import { timeAgo } from '../../utils/dates.js'
 
 /*
@@ -21,12 +21,13 @@ export default function CommentSection({ event }) {
 
   const questions = event.comments.filter((comment) => comment.parentId === null)
 
-  function handleSubmit(submitEvent) {
+  async function handleSubmit(submitEvent) {
     submitEvent.preventDefault() // stop the browser reloading the page
     const body = draft.trim()
     if (!body) return
-    addComment(event.id, body)
-    setDraft('')
+    // Clear the box only once the server has saved it, so nothing typed is lost.
+    const saved = await addComment(event.id, body)
+    if (saved) setDraft('')
   }
 
   return (
@@ -79,19 +80,21 @@ export default function CommentSection({ event }) {
 function Comment({ event, comment, isReply = false }) {
   const { currentUser, getUser } = useUser()
   const { addComment, deleteComment } = useEvents()
-  const { showToast } = useNotifications()
+  const report = useReport()
   const [isReplying, setIsReplying] = useState(false)
   const [reply, setReply] = useState('')
 
   const author = getUser(comment.authorId)
   const isMine = comment.authorId === currentUser.id
 
-  function handleReply(submitEvent) {
+  async function handleReply(submitEvent) {
     submitEvent.preventDefault()
     if (!reply.trim()) return
-    addComment(event.id, reply.trim(), comment.id)
-    setReply('')
-    setIsReplying(false)
+    const saved = await addComment(event.id, reply.trim(), comment.id)
+    if (saved) {
+      setReply('')
+      setIsReplying(false)
+    }
   }
 
   return (
@@ -117,7 +120,7 @@ function Comment({ event, comment, isReply = false }) {
               <Trash2 size={13} /> Delete
             </button>
           ) : (
-            <button type="button" onClick={() => showToast('Reported. A moderator will take a look.')}>
+            <button type="button" onClick={() => report('comment', comment.id, event.id)}>
               <Flag size={13} /> Report
             </button>
           )}
@@ -131,6 +134,7 @@ function Comment({ event, comment, isReply = false }) {
               value={reply}
               onChange={(changeEvent) => setReply(changeEvent.target.value)}
               aria-label="Your reply"
+              maxLength={280}
               autoFocus
             />
             <Button type="submit" size="sm" disabled={!reply.trim()}>

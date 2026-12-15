@@ -43,6 +43,7 @@ export default function CreateEvent() {
 
   const [form, setForm] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
+  const [isSending, setIsSending] = useState(false)
 
   // One helper updates any field: setField('title', 'Bowling')
   function setField(name, value) {
@@ -63,11 +64,13 @@ export default function CreateEvent() {
     if (form.title.trim().length < 4) problems.title = 'Give your plan a name (at least 4 letters).'
     if (form.description.trim().length < 10) problems.description = 'Say a little about what will happen.'
     if (!form.venue.trim()) problems.venue = 'Name a public place to meet.'
-    if (new Date(form.startAt) <= new Date()) problems.startAt = 'Pick a time in the future.'
+    // An emptied date field gives an "Invalid Date", which isNaN() spots.
+    const start = new Date(form.startAt)
+    if (isNaN(start) || start <= new Date()) problems.startAt = 'Pick a time in the future.'
     return problems
   }
 
-  function handleSubmit(submitEvent) {
+  async function handleSubmit(submitEvent) {
     submitEvent.preventDefault()
 
     const problems = validate()
@@ -78,7 +81,10 @@ export default function CreateEvent() {
     const end = new Date(start.getTime() + form.durationHours * 60 * 60 * 1000)
     const area = AREAS.find((item) => item.id === form.areaId)
 
-    const newId = createEvent({
+    // The server checks everything again. If it refuses, createEvent shows
+    // its message in a toast and returns null, and we stay on the form.
+    setIsSending(true)
+    const newId = await createEvent({
       title: form.title.trim(),
       category: form.category,
       description: form.description.trim(),
@@ -94,8 +100,9 @@ export default function CreateEvent() {
       guestsAllowed: form.guestsAllowed,
       cost: Number(form.cost) || 0,
     })
+    setIsSending(false)
 
-    navigate(`/events/${newId}`)
+    if (newId) navigate(`/events/${newId}`)
   }
 
   return (
@@ -241,6 +248,7 @@ export default function CreateEvent() {
                 value={form.meetingNote}
                 onChange={(event) => setField('meetingNote', event.target.value)}
                 placeholder="Third floor, by the shoe counter"
+                maxLength={300}
               />
               <p className="field__hint">Only people with a confirmed seat will see this.</p>
             </div>
@@ -323,7 +331,7 @@ export default function CreateEvent() {
             </label>
           </fieldset>
 
-          <Button type="submit" variant="lime" size="lg">
+          <Button type="submit" variant="lime" size="lg" disabled={isSending}>
             Publish plan <ArrowRight />
           </Button>
         </form>

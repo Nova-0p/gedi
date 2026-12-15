@@ -1,100 +1,121 @@
-import { createContext, useContext, useState } from 'react'
-import { CANNED_REPLIES, DIRECT_CHATS, INITIAL_UNREAD, MESSAGES } from '../data/messages.js'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { io } from 'socket.io-client'
+import { api } from '../api/client.js'
 import { useUser } from './UserContext.jsx'
-import { makeId } from '../utils/events.js'
+import { useNotifications } from './NotificationsContext.jsx'
 
 /*
-  ChatContext — messages for every conversation.
+  ChatContext — the group chat of every plan you have a seat in.
 
-  `messages` is an object keyed by conversation id:
-      { 'evt-run': [ {id, senderId, body, sentAt}, ... ], 'dm-tara': [...] }
+  `messages` is an object keyed by the plan's id:
+      { '6650c…': [ {id, senderId, body, sentAt}, ... ] }
 
-  A group chat's id is simply its event id. That means "who may read this
-  chat?" is answered by the event's member list — the chat keeps no
-  separate list that could drift out of date.
-
-  Later, Socket.IO replaces the fake replies below: sendMessage() will emit
-  `message:send`, and incoming `message:new` events will append to state.
+  How it works:
+    - The history is loaded with a normal request (GET /api/events/:id/messages).
+    - Sending is a normal request too (POST), so the server checks who you are
+      and whether you have a seat, exactly like every other action.
+    - A socket (Socket.IO) is a connection that stays open. The server uses it
+      to PUSH new messages to everyone looking at the chat ('message:new').
+  If the socket drops, nothing is lost: opening the chat loads the history again.
 */
 
 const ChatContext = createContext(null)
 
 export function ChatProvider({ children }) {
   const { currentUser } = useUser()
+  const { showToast } = useNotifications()
+  const [messages, setMessages] = useState({})
 
-  const [messages, setMessages] = useState(MESSAGES)
-  const [unread, setUnread] = useState(INITIAL_UNREAD)
-  const [directChats, setDirectChats] = useState(DIRECT_CHATS)
-  // Who is "typing…" in each conversation, e.g. { 'evt-run': 'u-dev' }
-  const [typing, setTyping] = useState({})
+  // useRef keeps a value between renders without causing a re-render.
+  const socketRef = useRef(null) // the open connection, while logged in
+  const openChatRef = useRef(null) // the chat on screen, so we can re-join it after a reconnect
 
-  const totalUnread = Object.values(unread).reduce((sum, count) => sum + count, 0)
+  const myId = currentUser ? currentUser.id : null
 
-  function getMessages(conversationId) {
-    return messages[conversationId] || []
+  // Add one message, unless we already have it. The sender gets their own
+  // message twice: once from the POST answer and once from the socket.
+  function addMessage(eventId, message) {
+    setMessages((current) => {
+      const list = current[eventId] || []
+      if (list.some((item) => item.id === message.id)) return current
+      return { ...current, [eventId]: [...list, message] }
+    })
   }
 
-  function appendMessage(conversationId, senderId, body) {
-    const message = { id: makeId('m'), senderId, body, sentAt: new Date().toISOString() }
-    setMessages((current) => ({
-      ...current,
-      [conversationId]: [...(current[conversationId] || []), message],
-    }))
+  // Connect once while someone is logged in; disconnect when they log out.
+  useEffect(() => {
+    setMessages({})
+    if (!myId) return
+
+    // io() with no address connects to the page's own address, sending the login cookie.
+    const socket = io()
+    socketRef.current = socket
+
+    // After a dropped connection the server has forgotten our rooms: join the open chat again.
+    socket.on('connect', () => {
+      if (openChatRef.current) socket.emit('chat:join', openChatRef.current)
+    })
+    socket.on('message:new', ({ eventId, message }) => addMessage(eventId, message))
+
+    return () => {
+      socket.disconnect()
+      socketRef.current = null
+    }
+  }, [myId])
+
+  function getMessages(eventId) {
+    return messages[eventId] || []
   }
 
-  /**
-   * Send a message as the signed-in user.
-   * `otherMemberIds` are the other people in the conversation; one of them
-   * "replies" a moment later so the demo feels live.
-   */
-  function sendMessage(conversationId, body, otherMemberIds = []) {
-    appendMessage(conversationId, currentUser.id, body)
-    if (otherMemberIds.length === 0) return
-
-    // DEMO ONLY: fake a reply. Show "typing…" first, then the message.
-    const replierId = pickRandom(otherMemberIds)
-    setTimeout(() => {
-      setTyping((current) => ({ ...current, [conversationId]: replierId }))
-    }, 900)
-    setTimeout(() => {
-      setTyping((current) => ({ ...current, [conversationId]: null }))
-      appendMessage(conversationId, replierId, pickRandom(CANNED_REPLIES))
-    }, 2800)
+  // GET /api/events/:id/messages — the last 100 messages.
+  // We MERGE them with what we already have instead of replacing the list:
+  // a message that arrived over the socket while this request was on its way
+  // must not disappear again.
+  async function loadHistory(eventId) {
+    const data = await api(`/events/${eventId}/messages`)
+    setMessages((current) => {
+      const loadedIds = data.messages.map((message) => message.id)
+      const newerOnes = (current[eventId] || []).filter((message) => !loadedIds.includes(message.id))
+      const merged = [...data.messages, ...newerOnes]
+      merged.sort((a, b) => new Date(a.sentAt) - new Date(b.sentAt))
+      return { ...current, [eventId]: merged }
+    })
   }
 
-  function markRead(conversationId) {
-    setUnread((current) => ({ ...current, [conversationId]: 0 }))
-  }
-
-  // Accept or ignore a request to start a direct chat.
-  function answerChatRequest(chatId, accept) {
-    if (accept) {
-      setDirectChats((current) =>
-        current.map((chat) => (chat.id === chatId ? { ...chat, status: 'accepted' } : chat)),
-      )
-    } else {
-      setDirectChats((current) => current.filter((chat) => chat.id !== chatId))
+  // A chat appeared on screen: load its history and start listening for new messages.
+  async function openConversation(eventId) {
+    openChatRef.current = eventId
+    socketRef.current?.emit('chat:join', eventId)
+    try {
+      await loadHistory(eventId)
+    } catch (error) {
+      showToast(error.message)
     }
   }
 
-  const value = {
-    getMessages,
-    sendMessage,
-    unread,
-    totalUnread,
-    markRead,
-    directChats,
-    answerChatRequest,
-    typing,
+  // The chat left the screen: stop listening.
+  function closeConversation(eventId) {
+    if (openChatRef.current === eventId) openChatRef.current = null
+    socketRef.current?.emit('chat:leave', eventId)
   }
+
+  // POST /api/events/:id/messages — returns true when it was sent.
+  async function sendMessage(eventId, body) {
+    try {
+      const data = await api(`/events/${eventId}/messages`, { method: 'POST', body: { body } })
+      addMessage(eventId, data.message)
+      return true
+    } catch (error) {
+      showToast(error.message)
+      return false
+    }
+  }
+
+  const value = { getMessages, loadHistory, openConversation, closeConversation, sendMessage }
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }
 
 export function useChat() {
   return useContext(ChatContext)
-}
-
-function pickRandom(list) {
-  return list[Math.floor(Math.random() * list.length)]
 }

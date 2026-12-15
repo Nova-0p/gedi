@@ -1,243 +1,232 @@
-import { createContext, useContext, useRef, useState } from 'react'
-import { EVENTS } from '../data/events.js'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { api } from '../api/client.js'
 import { useUser } from './UserContext.jsx'
 import { useNotifications } from './NotificationsContext.jsx'
-import { getMyRole, makeId, spotsLeft } from '../utils/events.js'
 
 /*
-  EventsContext — every plan, and everything you can do to one:
-  create, join, leave, approve requests, comment, check in and review.
+  EventsContext — the plans we have fetched from the server, and everything
+  you can do to one: create, join, leave, approve requests, comment, check in
+  and review.
 
-  All data lives in React state, so it resets when you refresh the page.
-  Each function below is the frontend twin of an API call the backend
-  will offer later (the matching endpoint is noted beside it).
+  The server is the source of truth. This context is only a CACHE of the plans
+  we have seen: `eventsById` = { [id]: event }.
 
-  The pattern is always the same:
-    1. look at the current event,
-    2. check the rule (is there a seat? am I the host?),
-    3. save a changed COPY of the event with updateEvent().
-  We never edit an event object in place — React only notices new objects.
+  Every action follows the same pattern:
+    1. call the API,
+    2. the server checks the rules and answers with the whole updated plan
+       (plus `people`, short profiles of everyone it mentions),
+    3. we store that answer with rememberEvents() and show a toast.
+  So the frontend never repeats a rule like "approving takes a seat";
+  it simply shows what the server sends back.
 */
 
 const EventsContext = createContext(null)
 
-// DEMO ONLY: with no server there is no real host to answer a request,
-// so we pretend they reply after a few seconds.
-const FAKE_HOST_REPLY_MS = 4500
-
 export function EventsProvider({ children }) {
-  const { currentUser, getUser } = useUser()
-  const { addNotification, showToast } = useNotifications()
+  const { currentUser, getUser, rememberPeople } = useUser()
+  const { showToast } = useNotifications()
 
-  const [events, setEvents] = useState(EVENTS)
-  const [reviews, setReviews] = useState([])
+  const [eventsById, setEventsById] = useState({})
+  const [reviewedEventIds, setReviewedEventIds] = useState([])
 
-  // Timers for the fake host replies, so we can cancel one if you withdraw.
-  const replyTimers = useRef({})
-
-  // null while nobody is logged in. Every function below that uses it is
-  // only reachable from a button a logged-in person can see.
   const myId = currentUser ? currentUser.id : null
+  const events = Object.values(eventsById)
+
+  // Someone else logged in (or out): forget the plans fetched for the last person,
+  // because what a plan shows depends on who is looking. Then load which plans
+  // the new person has already rated.
+  useEffect(() => {
+    setEventsById({})
+    setReviewedEventIds([])
+    if (!myId) return
+
+    api('/reviews/mine')
+      .then((data) => setReviewedEventIds(data.eventIds))
+      .catch(() => {}) // not critical: the review page checks again
+  }, [myId])
 
   function getEvent(eventId) {
-    return events.find((event) => event.id === eventId)
+    return eventsById[eventId]
   }
 
-  // Replace one event with a changed copy. `change` receives the old event
-  // and returns the new one.
-  function updateEvent(eventId, change) {
-    setEvents((current) => current.map((event) => (event.id === eventId ? change(event) : event)))
+  // Store a server answer: { event, people } or { events, people }.
+  function rememberEvents(data) {
+    rememberPeople(data.people)
+    const list = data.events || (data.event ? [data.event] : [])
+    setEventsById((current) => {
+      const next = { ...current }
+      for (const event of list) {
+        next[event.id] = event
+      }
+      return next
+    })
+  }
+
+  // ---------- Loading ----------
+
+  // GET /api/events/:id — throws if it fails (the page shows "not found").
+  async function loadEvent(eventId) {
+    const data = await api(`/events/${eventId}`)
+    rememberEvents(data)
+    return data.event
+  }
+
+  // GET /api/events/mine — every plan I host or joined. Used by the dashboard and messages.
+  async function loadMyEvents() {
+    const data = await api('/events/mine')
+    rememberEvents(data)
+    return data.events
+  }
+
+  // Calls an endpoint that changes a plan, stores the updated plan, shows a toast.
+  // Returns true when it worked. On failure the server's message is shown instead.
+  async function changeEvent(path, { method = 'POST', body, success } = {}) {
+    try {
+      const data = await api(path, { method, body })
+      rememberEvents(data)
+      if (success) showToast(success)
+      return true
+    } catch (error) {
+      showToast(error.message)
+      return false
+    }
   }
 
   // ---------- Creating and cancelling ----------
 
-  // POST /api/events
-  function createEvent(fields) {
-    const event = {
-      ...fields,
-      id: makeId('evt'),
-      hostId: myId,
-      status: 'open',
-      members: [],
-      guestRequests: [],
-      comments: [],
-      checkInCode: makeId('').slice(1).toUpperCase(),
-      checkedIn: [],
+  // POST /api/events — returns the new plan's id, or null if the server refused.
+  async function createEvent(fields) {
+    try {
+      const data = await api('/events', { method: 'POST', body: fields })
+      rememberEvents(data)
+      showToast('Your plan is live.')
+      return data.event.id
+    } catch (error) {
+      showToast(error.message)
+      return null
     }
-    setEvents((current) => [event, ...current])
-    showToast('Your plan is live.')
-    return event.id
   }
 
   // POST /api/events/:id/cancel
   function cancelEvent(eventId) {
-    updateEvent(eventId, (event) => ({ ...event, status: 'cancelled' }))
-    showToast('Plan cancelled. Everyone with a seat has been told.')
+    return changeEvent(`/events/${eventId}/cancel`, {
+      success: 'Plan cancelled. Everyone with a seat has been told.',
+    })
   }
 
   // ---------- Joining and leaving ----------
 
   // POST /api/events/:id/join
   function joinEvent(eventId) {
-    const event = getEvent(eventId)
-    if (!event || getMyRole(event, myId) !== 'none') return
-
-    if (spotsLeft(event) === 0) {
-      showToast('That plan just filled up.')
-      return
-    }
-
-    const isInstant = event.joinMode === 'instant'
-    const membership = { userId: myId, status: isInstant ? 'confirmed' : 'pending', guests: 0 }
-    updateEvent(eventId, (current) => ({ ...current, members: [...current.members, membership] }))
-
-    if (isInstant) {
-      showToast("You're in. The group chat is open.")
-      return
-    }
-
-    showToast('Request sent. A pending request does not hold a seat.')
-    const host = getUser(event.hostId)
-
-    // DEMO ONLY: the host "approves" after a short wait.
-    replyTimers.current[eventId] = setTimeout(() => {
-      updateEvent(eventId, (current) => approveIfSeatFree(current, myId))
-      addNotification(`${host.name} approved your request for ${event.title}.`, `/events/${eventId}`)
-      showToast(`${host.name.split(' ')[0]} approved your request.`)
-    }, FAKE_HOST_REPLY_MS)
+    const isInstant = getEvent(eventId)?.joinMode === 'instant'
+    return changeEvent(`/events/${eventId}/join`, {
+      success: isInstant ? "You're in. The group chat is open." : 'Request sent. A pending request does not hold a seat.',
+    })
   }
 
-  // POST /api/events/:id/leave
+  // POST /api/events/:id/leave — also withdraws a pending request.
   function leaveEvent(eventId) {
-    clearTimeout(replyTimers.current[eventId])
-    // Leaving frees your seat AND any guest seat attached to you.
-    updateEvent(eventId, (event) => ({
-      ...event,
-      members: event.members.filter((member) => member.userId !== myId),
-      guestRequests: event.guestRequests.filter((request) => request.userId !== myId),
-    }))
-    showToast('You left the plan. Your seat is free again.')
+    return changeEvent(`/events/${eventId}/leave`, { success: 'You left the plan. Your seat is free again.' })
   }
 
   // ---------- Host controls ----------
 
-  // PATCH /api/events/:id/requests/:membershipId
+  // PATCH /api/events/:id/requests/:userId
   function respondToJoinRequest(eventId, userId, accept) {
-    const event = getEvent(eventId)
-    const person = getUser(userId)
-
-    if (!accept) {
-      updateEvent(eventId, (current) => ({
-        ...current,
-        members: current.members.filter((member) => member.userId !== userId),
-      }))
-      showToast(`Declined ${person.name}.`)
-      return
-    }
-
-    if (spotsLeft(event) === 0) {
-      showToast('No seats left. Free one up before approving.')
-      return
-    }
-
-    updateEvent(eventId, (current) => approveIfSeatFree(current, userId))
-    showToast(`${person.name} is in.`)
+    const name = getUser(userId).name
+    return changeEvent(`/events/${eventId}/requests/${userId}`, {
+      method: 'PATCH',
+      body: { accept },
+      success: accept ? `${name} is in.` : `Declined ${name}.`,
+    })
   }
 
   // PATCH /api/events/:id/guest-requests/:requestId
   function respondToGuestRequest(eventId, requestId, accept) {
-    const event = getEvent(eventId)
-    const request = event.guestRequests.find((item) => item.id === requestId)
-
-    if (accept && spotsLeft(event) < request.count) {
-      showToast('Not enough seats for that guest.')
-      return
-    }
-
-    updateEvent(eventId, (current) => applyGuestDecision(current, requestId, accept))
-    showToast(accept ? 'Guest approved. Seat reserved.' : 'Guest request declined.')
+    return changeEvent(`/events/${eventId}/guest-requests/${requestId}`, {
+      method: 'PATCH',
+      body: { accept },
+      success: accept ? 'Guest approved. Seat reserved.' : 'Guest request declined.',
+    })
   }
 
   // ---------- Guests ----------
 
-  // POST /api/events/:id/guest-requests
-  function requestGuest(eventId, count, note) {
-    const event = getEvent(eventId)
-    const request = { id: makeId('gst'), userId: myId, count, note, status: 'pending' }
-    updateEvent(eventId, (current) => ({
-      ...current,
-      guestRequests: [...current.guestRequests, request],
-    }))
-    showToast('Guest request sent to the host.')
-
-    // DEMO ONLY: the host answers after a short wait.
-    const host = getUser(event.hostId)
-    const willFit = spotsLeft(event) >= count
-    setTimeout(() => {
-      updateEvent(eventId, (current) => applyGuestDecision(current, request.id, willFit))
-      addNotification(
-        willFit
-          ? `${host.name} approved your +${count} for ${event.title}.`
-          : `${host.name} could not fit your guest into ${event.title}.`,
-        `/events/${eventId}`,
-      )
-    }, FAKE_HOST_REPLY_MS)
+  // POST /api/events/:id/guest-requests — ask to bring one guest.
+  function requestGuest(eventId, note) {
+    return changeEvent(`/events/${eventId}/guest-requests`, {
+      body: { note },
+      success: 'Guest request sent to the host.',
+    })
   }
 
   // ---------- Comments ----------
 
   // POST /api/events/:id/comments
   function addComment(eventId, body, parentId = null) {
-    const comment = {
-      id: makeId('cmt'),
-      authorId: myId,
-      body,
-      createdAt: new Date().toISOString(),
-      parentId,
-    }
-    updateEvent(eventId, (event) => ({ ...event, comments: [...event.comments, comment] }))
+    return changeEvent(`/events/${eventId}/comments`, { body: { body, parentId } })
   }
 
-  // DELETE /api/comments/:id  (also removes any replies to it)
+  // DELETE /api/events/:id/comments/:commentId (also removes any replies to it)
   function deleteComment(eventId, commentId) {
-    updateEvent(eventId, (event) => ({
-      ...event,
-      comments: event.comments.filter(
-        (comment) => comment.id !== commentId && comment.parentId !== commentId,
-      ),
-    }))
-    showToast('Comment deleted.')
+    return changeEvent(`/events/${eventId}/comments/${commentId}`, {
+      method: 'DELETE',
+      success: 'Comment deleted.',
+    })
   }
 
   // ---------- Attendance and reviews ----------
 
-  // POST /api/events/:id/check-in — returns true when the code matched.
-  function checkIn(eventId, code) {
-    const event = getEvent(eventId)
-    const isCorrect = code.trim().toUpperCase() === event.checkInCode
-    if (!isCorrect) return false
-
-    updateEvent(eventId, (current) => ({ ...current, checkedIn: [...current.checkedIn, myId] }))
-    showToast('Checked in. Have a good one.')
-    return true
+  // POST /api/events/:id/check-in
+  // Returns 'done', 'wrong-code' (the form shows that under the input) or 'failed'.
+  async function checkIn(eventId, code) {
+    try {
+      const data = await api(`/events/${eventId}/check-in`, { method: 'POST', body: { code } })
+      rememberEvents(data)
+      showToast('Checked in. Have a good one.')
+      return 'done'
+    } catch (error) {
+      if (error.code === 'WRONG_CODE') return 'wrong-code'
+      showToast(error.message) // e.g. check-in has closed, or too many tries
+      return 'failed'
+    }
   }
 
   // POST /api/events/:id/reviews
   // `newReviews` is a list like [{ revieweeId, overall, reliability, respect, tags, note }].
-  function submitReviews(eventId, newReviews) {
-    const stamped = newReviews.map((review) => ({ ...review, eventId, reviewerId: myId }))
-    setReviews((current) => [...current, ...stamped])
-    showToast('Ratings sent. They stay hidden until the other person rates too.')
+  async function submitReviews(eventId, newReviews) {
+    // A score of 0 means "not given": leave it out instead of sending 0.
+    const reviews = newReviews.map((review) => ({
+      revieweeId: review.revieweeId,
+      overall: review.overall,
+      reliability: review.reliability || undefined,
+      respect: review.respect || undefined,
+      tags: review.tags,
+      note: review.note.trim(),
+    }))
+
+    try {
+      await api(`/events/${eventId}/reviews`, { method: 'POST', body: { reviews } })
+      setReviewedEventIds((current) => [...current, eventId])
+      showToast('Ratings sent. They stay hidden until the other person rates too.')
+      return true
+    } catch (error) {
+      showToast(error.message)
+      return false
+    }
   }
 
   // Have I already rated people from this event?
   function hasReviewed(eventId) {
-    return reviews.some((review) => review.eventId === eventId && review.reviewerId === myId)
+    return reviewedEventIds.includes(eventId)
   }
 
   const value = {
     events,
     getEvent,
+    rememberEvents,
+    loadEvent,
+    loadMyEvents,
     createEvent,
     cancelEvent,
     joinEvent,
@@ -257,40 +246,4 @@ export function EventsProvider({ children }) {
 
 export function useEvents() {
   return useContext(EventsContext)
-}
-
-// ---------- Helpers (plain functions, no React) ----------
-
-// Turn a pending member into a confirmed one — but only if a seat is free.
-// On the server this check and the update must happen in ONE transaction,
-// otherwise two people could grab the last seat at the same moment.
-function approveIfSeatFree(event, userId) {
-  if (spotsLeft(event) === 0) return event
-  return {
-    ...event,
-    members: event.members.map((member) =>
-      member.userId === userId && member.status === 'pending'
-        ? { ...member, status: 'confirmed' }
-        : member,
-    ),
-  }
-}
-
-// Mark a guest request approved/declined. Approval also adds the guest
-// seats to the member who asked, so the seat count goes up exactly once.
-function applyGuestDecision(event, requestId, accept) {
-  const request = event.guestRequests.find((item) => item.id === requestId)
-  if (!request || request.status !== 'pending') return event
-
-  return {
-    ...event,
-    guestRequests: event.guestRequests.map((item) =>
-      item.id === requestId ? { ...item, status: accept ? 'approved' : 'declined' } : item,
-    ),
-    members: event.members.map((member) =>
-      accept && member.userId === request.userId
-        ? { ...member, guests: member.guests + request.count }
-        : member,
-    ),
-  }
 }

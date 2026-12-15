@@ -224,6 +224,18 @@
   color: var(--ink);
 }
 
+.auth__switch {
+  justify-self: start;
+  padding-block: 0.4em;
+  font-size: var(--text-sm);
+  color: var(--ink-70);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.auth__switch:hover {
+  color: var(--ink);
+}
+
 .auth__links {
   display: flex;
   flex-wrap: wrap;

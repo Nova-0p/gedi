@@ -1,84 +1,100 @@
-import { createContext, useContext, useState } from 'react'
-import { USERS, DEMO_ACCOUNT } from '../data/users.js'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { api } from '../api/client.js'
 
 /*
-  UserContext — who is logged in, and everyone's public profiles.
+  UserContext — who is logged in, and the people we have heard about.
 
-  There is no backend yet, so logging in is faked: one hard-coded demo
-  account (see DEMO_ACCOUNT in data/users.js). When the backend arrives,
-  login() will call POST /api/auth/login and `currentUser` will come from
-  the session. The pages that use this context will not have to change.
+  The login itself lives in an HttpOnly cookie that the server sets. Page
+  JavaScript cannot read that cookie (on purpose), so on every page load we
+  ask the server "who am I?" (GET /api/auth/me). Until it answers,
+  `authChecked` is false and private pages wait (see RequireAuth.jsx).
 
   `currentUser` is null while nobody is logged in. The public pages
   (landing, Discover, a plan's page) have to cope with that; every other
   page sits behind <RequireAuth>, so there it is always a real person.
+
+  `people` is a cache: { [id]: { id, name, handle, occupation, hosted, reputation } }.
+  Every server answer that mentions users includes a `people` list, and
+  rememberPeople() stores it here, so getUser(id) works on every page.
 */
 
 const UserContext = createContext(null)
 
-// We remember the login in the browser's localStorage, so a page refresh
-// does not log you out. Only the user's id is stored, never the password.
-const STORAGE_KEY = 'gedi:logged-in-user'
-
-// localStorage can be switched off (some private-browsing modes), and then
-// touching it throws an error. These two helpers keep the app working anyway.
-function readSavedUserId() {
-  try {
-    return localStorage.getItem(STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
-function saveUserId(userId) {
-  try {
-    if (userId) localStorage.setItem(STORAGE_KEY, userId)
-    else localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // Nothing to do: the login simply will not survive a refresh.
-  }
-}
-
 export function UserProvider({ children }) {
-  const [users, setUsers] = useState(USERS)
+  const [currentUser, setCurrentUser] = useState(null)
+  const [authChecked, setAuthChecked] = useState(false)
+  const [people, setPeople] = useState({})
 
-  // Passing a function to useState runs it once, on the first render only.
-  const [currentUserId, setCurrentUserId] = useState(readSavedUserId)
-
-  // `|| null` covers both "nobody is logged in" and "the saved id is unknown".
-  const currentUser = users.find((user) => user.id === currentUserId) || null
   const isLoggedIn = currentUser !== null
 
+  // On first load: is someone already logged in (is there a valid cookie)?
+  useEffect(() => {
+    api('/auth/me')
+      .then((data) => setCurrentUser(data.user))
+      .catch(() => setCurrentUser(null)) // 401: nobody is logged in, which is fine
+      .finally(() => setAuthChecked(true))
+  }, [])
+
+  // Store the people from a server answer. Newer details replace older ones.
+  function rememberPeople(list = []) {
+    setPeople((current) => {
+      const next = { ...current }
+      for (const person of list) {
+        next[person.id] = { ...next[person.id], ...person }
+      }
+      return next
+    })
+  }
+
+  // Never returns undefined, so components can always read `.name`
+  // even while the data is still loading.
   function getUser(userId) {
-    return users.find((user) => user.id === userId)
+    if (currentUser && userId === currentUser.id) return currentUser
+    return people[userId] || placeholderPerson(userId)
   }
 
-  // POST /api/auth/login — returns true when the details were right.
-  function login(username, password) {
-    // Usernames ignore capitals and stray spaces; passwords must match exactly.
-    const nameMatches = username.trim().toLowerCase() === DEMO_ACCOUNT.username.toLowerCase()
-    const passwordMatches = password === DEMO_ACCOUNT.password
-    if (!nameMatches || !passwordMatches) return false
-
-    setCurrentUserId(DEMO_ACCOUNT.userId)
-    saveUserId(DEMO_ACCOUNT.userId)
-    return true
+  // POST /api/auth/login — throws the server's error (e.g. wrong password) for the page to show.
+  async function login(username, password) {
+    const data = await api('/auth/login', { method: 'POST', body: { username, password } })
+    setCurrentUser(data.user)
   }
 
-  // POST /api/auth/logout
-  function logout() {
-    setCurrentUserId(null)
-    saveUserId(null)
+  // POST /api/auth/register — creates the account and logs straight in.
+  async function register(name, username, password) {
+    const data = await api('/auth/register', { method: 'POST', body: { name, username, password } })
+    setCurrentUser(data.user)
   }
 
-  // Merge the edited fields into the logged-in user's profile.
-  function updateProfile(changes) {
-    setUsers((current) =>
-      current.map((user) => (user.id === currentUserId ? { ...user, ...changes } : user)),
-    )
+  // POST /api/auth/logout — the server clears the cookie.
+  async function logout() {
+    try {
+      await api('/auth/logout', { method: 'POST' })
+    } finally {
+      // Even if the request failed, forget the user on this side.
+      setCurrentUser(null)
+      setPeople({})
+    }
   }
 
-  const value = { users, currentUser, isLoggedIn, getUser, login, logout, updateProfile }
+  // PATCH /api/users/me — returns the saved profile. Throws on a bad value.
+  async function updateProfile(changes) {
+    const data = await api('/users/me', { method: 'PATCH', body: changes })
+    setCurrentUser(data.user)
+    return data.user
+  }
+
+  const value = {
+    currentUser,
+    setCurrentUser,
+    isLoggedIn,
+    authChecked,
+    getUser,
+    rememberPeople,
+    login,
+    register,
+    logout,
+    updateProfile,
+  }
 
   return <UserContext.Provider value={value}>{children}</UserContext.Provider>
 }
@@ -87,4 +103,16 @@ export function UserProvider({ children }) {
 // instead of `useContext(UserContext)` everywhere.
 export function useUser() {
   return useContext(UserContext)
+}
+
+// Stands in for someone we have not loaded yet, so nothing crashes meanwhile.
+function placeholderPerson(userId) {
+  return {
+    id: userId || 'unknown',
+    name: 'Someone',
+    handle: '',
+    occupation: '',
+    hosted: 0,
+    reputation: { average: 0, count: 0, tags: [] },
+  }
 }

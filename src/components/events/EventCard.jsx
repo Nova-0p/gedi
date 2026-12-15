@@ -14,10 +14,11 @@ import { formatCost, getMyRole, getPhase } from '../../utils/events.js'
     event      the event (with `distance` in km, if we know it)
     number     optional "01", "02"… that matches the pin on the map
     isActive   highlight this row (its pin is selected)
+    isPicked   stronger highlight: its pin was clicked on the map
     onHover    called with the event id on mouse-over, so the map can respond
     children   optional extra controls shown under the row (host actions)
 */
-export default function EventCard({ event, number, isActive, onHover, children }) {
+export default function EventCard({ event, number, isActive, isPicked, onHover, children }) {
   const { currentUser, getUser } = useUser()
   const host = getUser(event.hostId)
   // `currentUser?.id` gives undefined for a visitor who is not logged in,
@@ -28,7 +29,7 @@ export default function EventCard({ event, number, isActive, onHover, children }
   return (
     <article
       id={`card-${event.id}`}
-      className={isActive ? 'card is-active' : 'card'}
+      className={`card ${isActive ? 'is-active' : ''} ${isPicked ? 'is-picked' : ''}`}
       onMouseEnter={onHover ? () => onHover(event.id) : undefined}
     >
       <Link to={`/events/${event.id}`} className="card__link">

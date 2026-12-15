@@ -4,10 +4,9 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff } from 'lucide-react'
 import Button from '../components/ui/Button.jsx'
 import Logo from '../components/ui/Logo.jsx'
 import { useUser } from '../context/UserContext.jsx'
-import { DEMO_ACCOUNT } from '../data/users.js'
 
 /*
-  LOGIN — a split screen.
+  LOGIN — a split screen, with two modes: "Log in" and "Create an account".
 
     left   an ink panel with the brand: the radius rings from the landing
            page, drawn flat in CSS (no 3D here — that stays on the landing page)
@@ -16,18 +15,27 @@ import { DEMO_ACCOUNT } from '../data/users.js'
   On a phone the ink panel shrinks to a short banner above the form
   (see styles/auth.css).
 
-  The three inputs are "controlled": React state holds what is typed, and
+  The inputs are "controlled": React state holds what is typed, and
   each input shows that state. That is what lets us check the values and
   show an error without reading anything from the page itself.
+
+  The server checks the details and sets the login cookie. Any problem it
+  finds (wrong password, username taken…) comes back as a friendly message
+  that we show under the form.
 */
 export default function Login() {
-  const { isLoggedIn, login } = useUser()
+  const { isLoggedIn, login, register } = useUser()
   const location = useLocation()
 
+  const [mode, setMode] = useState('login') // 'login' | 'register'
+  const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [isSending, setIsSending] = useState(false)
+
+  const isRegister = mode === 'register'
 
   // Where to go after logging in. <RequireAuth> and the "Log in" buttons
   // pass the page the visitor came from; without one we open Discover.
@@ -39,21 +47,34 @@ export default function Login() {
     return <Navigate to={from} replace />
   }
 
-  function handleSubmit(submitEvent) {
+  function switchMode() {
+    setMode(isRegister ? 'login' : 'register')
+    setError('')
+  }
+
+  async function handleSubmit(submitEvent) {
     submitEvent.preventDefault() // stop the browser reloading the page
 
-    if (!username.trim() || !password) {
-      setError('Enter your username and your password.')
+    if ((isRegister && !name.trim()) || !username.trim() || !password) {
+      setError(isRegister ? 'Fill in your name, a username and a password.' : 'Enter your username and your password.')
       return
     }
 
-    const worked = login(username, password)
-    if (!worked) {
-      // One message for both mistakes: never reveal which half was wrong.
-      setError('That username and password do not match. Try again.')
+    setIsSending(true)
+    setError('')
+    try {
+      if (isRegister) {
+        await register(name.trim(), username.trim(), password)
+      } else {
+        await login(username.trim(), password)
+      }
+      // It worked: `isLoggedIn` is now true, React renders this component
+      // again, and the <Navigate> above takes over.
+    } catch (apiError) {
+      // The server's message, e.g. "That username and password do not match."
+      setError(apiError.message)
+      setIsSending(false)
     }
-    // If it worked, `isLoggedIn` is now true, React renders this component
-    // again, and the <Navigate> above takes over.
   }
 
   const hasError = error !== ''
@@ -95,15 +116,40 @@ export default function Login() {
       <main className="auth__main">
         <div className="auth__box">
           <header className="auth__head">
-            <p className="label muted">Log in</p>
-            <h1 className="auth__title">
-              Welcome <span className="serif">back.</span>
-            </h1>
-            <p className="muted">Your plans, chats and seat requests are right where you left them.</p>
+            <p className="label muted">{isRegister ? 'Create an account' : 'Log in'}</p>
+            {isRegister ? (
+              <h1 className="auth__title">
+                Pull up <span className="serif">a seat.</span>
+              </h1>
+            ) : (
+              <h1 className="auth__title">
+                Welcome <span className="serif">back.</span>
+              </h1>
+            )}
+            <p className="muted">
+              {isRegister
+                ? 'A name, a username and a password. No email, no phone number.'
+                : 'Your plans, chats and seat requests are right where you left them.'}
+            </p>
           </header>
 
           {/* noValidate: we show our own error message, not the browser's bubble */}
           <form className="auth__form" onSubmit={handleSubmit} noValidate>
+            {isRegister && (
+              <div className="field">
+                <label htmlFor="login-name">Your name</label>
+                <input
+                  id="login-name"
+                  className="input"
+                  value={name}
+                  onChange={(changeEvent) => setName(changeEvent.target.value)}
+                  autoComplete="name"
+                  maxLength={50}
+                  aria-invalid={hasError}
+                />
+              </div>
+            )}
+
             <div className="field">
               <label htmlFor="login-username">Username</label>
               <input
@@ -115,8 +161,10 @@ export default function Login() {
                 autoCapitalize="none"
                 spellCheck={false}
                 autoFocus
+                maxLength={20}
                 aria-invalid={hasError}
               />
+              {isRegister && <p className="field__hint">3–20 characters: letters, numbers and _.</p>}
             </div>
 
             <div className="field">
@@ -128,7 +176,8 @@ export default function Login() {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(changeEvent) => setPassword(changeEvent.target.value)}
-                  autoComplete="current-password"
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  maxLength={72}
                   aria-invalid={hasError}
                 />
                 <button
@@ -140,6 +189,7 @@ export default function Login() {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
+              {isRegister && <p className="field__hint">At least 8 characters.</p>}
             </div>
 
             {/* role="alert" makes screen readers read the error straight away */}
@@ -149,19 +199,25 @@ export default function Login() {
               </p>
             )}
 
-            <Button type="submit" variant="lime" size="lg" className="auth__submit">
-              Log in <ArrowRight />
+            <Button type="submit" variant="lime" size="lg" className="auth__submit" disabled={isSending}>
+              {isRegister ? 'Create account' : 'Log in'} <ArrowRight />
             </Button>
           </form>
 
-          {/* Only here because this is a demo with one hard-coded account. */}
-          <div className="auth__demo">
-            <p className="label">Demo account</p>
-            <p>
-              Sign-up arrives with the backend. Until then, log in with{' '}
-              <code>{DEMO_ACCOUNT.username}</code> and <code>{DEMO_ACCOUNT.password}</code>.
-            </p>
-          </div>
+          <button type="button" className="auth__switch" onClick={switchMode}>
+            {isRegister ? 'Already have an account? Log in' : 'New here? Create an account'}
+          </button>
+
+          {/* import.meta.env.DEV is true only on the local dev server, so this hint never ships. */}
+          {import.meta.env.DEV && (
+            <div className="auth__demo">
+              <p className="label">Demo accounts</p>
+              <p>
+                After <code>npm run seed</code> in <code>backend/</code>, log in as <code>aditya</code> (or kabir,
+                tara…) with the password <code>gedi1234</code>.
+              </p>
+            </div>
+          )}
 
           <nav className="auth__links label" aria-label="Other places">
             <Link to="/">

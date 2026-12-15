@@ -3,7 +3,6 @@ import { ArrowUpRight } from 'lucide-react'
 import CategoryArt, { toneFor } from '../ui/CategoryArt.jsx'
 import SeatMeter from '../ui/SeatMeter.jsx'
 import Reveal from '../../animations/Reveal.jsx'
-import { useEvents } from '../../context/EventsContext.jsx'
 import { useNearbyEvents } from '../../hooks/useNearbyEvents.js'
 import { DEFAULT_AREA } from '../../data/areas.js'
 import { formatDay, formatTime } from '../../utils/dates.js'
@@ -16,11 +15,8 @@ import { formatCost } from '../../utils/events.js'
   to an actual event page.
 */
 export default function ThisWeek() {
-  const { events } = useEvents()
-
   // The same hook the Discover page uses — the landing page shows real data.
-  const nearby = useNearbyEvents({
-    events,
+  const { events: nearby } = useNearbyEvents({
     center: DEFAULT_AREA,
     radiusKm: 5,
     category: 'all',

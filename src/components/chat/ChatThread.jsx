@@ -6,32 +6,44 @@ import { useChat } from '../../context/ChatContext.jsx'
 import { formatTime } from '../../utils/dates.js'
 
 /*
-  One open conversation: the messages, a "typing…" line and the composer.
+  One open group chat: the messages and the composer.
 
   Props
-    conversation  { id, memberIds, readOnly }
+    conversation  { id, readOnly }   (id is the plan's id)
 */
 export default function ChatThread({ conversation }) {
   const { currentUser, getUser } = useUser()
-  const { getMessages, sendMessage, typing } = useChat()
+  const { getMessages, openConversation, closeConversation, sendMessage } = useChat()
   const [draft, setDraft] = useState('')
+  const [isSending, setIsSending] = useState(false)
   const bottomRef = useRef(null)
 
   const messages = getMessages(conversation.id)
-  const typingUser = typing[conversation.id] ? getUser(typing[conversation.id]) : null
-  const others = conversation.memberIds.filter((id) => id !== currentUser.id)
 
-  // Whenever a message arrives (or someone starts typing), scroll to the bottom.
+  // When this chat opens: load its history and listen for new messages.
+  // The cleanup function runs when the chat closes or another one opens.
+  useEffect(() => {
+    openConversation(conversation.id)
+    return () => closeConversation(conversation.id)
+    // The chat functions are recreated every render; we only care when the chat changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversation.id])
+
+  // Whenever a message arrives, scroll to the bottom.
   useEffect(() => {
     bottomRef.current.scrollIntoView({ block: 'end' })
-  }, [messages.length, typingUser, conversation.id])
+  }, [messages.length, conversation.id])
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const body = draft.trim()
     if (!body) return
-    sendMessage(conversation.id, body, others)
-    setDraft('')
+
+    setIsSending(true)
+    const sent = await sendMessage(conversation.id, body)
+    setIsSending(false)
+    // Keep the text if it failed, so nothing typed is lost.
+    if (sent) setDraft('')
   }
 
   return (
@@ -55,9 +67,7 @@ export default function ChatThread({ conversation }) {
             </li>
           )
         })}
-        <li ref={bottomRef} className="thread__end" aria-live="polite">
-          {typingUser && <span className="label muted">{typingUser.name.split(' ')[0]} is typing…</span>}
-        </li>
+        <li ref={bottomRef} className="thread__end" />
       </ol>
 
       {conversation.readOnly ? (
@@ -74,9 +84,9 @@ export default function ChatThread({ conversation }) {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             autoComplete="off"
-            maxLength={500}
+            maxLength={1000}
           />
-          <button type="submit" className="composer__send" disabled={!draft.trim()} aria-label="Send">
+          <button type="submit" className="composer__send" disabled={!draft.trim() || isSending} aria-label="Send">
             <Send size={18} />
           </button>
         </form>

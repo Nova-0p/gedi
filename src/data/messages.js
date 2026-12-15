@@ -1,11 +1,8 @@
 import { inMinutes } from '../utils/dates.js'
 
 /*
-  Chat history, keyed by conversation id.
-
-  - A group chat uses its event's id as the conversation id ("evt-run"),
-    so we never have to keep the two in sync.
-  - A direct chat has its own id ("dm-tara").
+  Demo group-chat history, keyed by the plan's id ("evt-run").
+  The backend's seed script (backend/scripts/seed.js) loads these into MongoDB.
 */
 export const MESSAGES = {
   'evt-run': [
@@ -30,35 +27,4 @@ export const MESSAGES = {
     { id: 'm-13', senderId: 'u-zoya', body: 'In. That tsukemen was unreasonable.', sentAt: inMinutes(-60 * 13) },
     { id: 'm-14', senderId: 'u-dev', body: 'Still full', sentAt: inMinutes(-60 * 12) },
   ],
-  'dm-tara': [
-    { id: 'm-15', senderId: 'u-tara', body: 'You mentioned that bookshop near Galleria. What was it called?', sentAt: inMinutes(-60 * 30) },
-    { id: 'm-16', senderId: 'u-aditya', body: 'Quill & Co, first floor above the bakery', sentAt: inMinutes(-60 * 29) },
-    { id: 'm-17', senderId: 'u-tara', body: 'Going Sunday after coffee if you want to come along', sentAt: inMinutes(-60 * 2) },
-  ],
 }
-
-/*
-  Direct chats only exist between people who have shared a plan,
-  and only after the other person accepts. `status` is:
-    'accepted' -> a normal conversation
-    'request'  -> someone asked to message you; you can accept or ignore
-*/
-export const DIRECT_CHATS = [
-  { id: 'dm-tara', withUserId: 'u-tara', status: 'accepted', sharedEvent: 'Slow Sunday filter coffee' },
-  { id: 'dm-kabir', withUserId: 'u-kabir', status: 'request', sharedEvent: 'Ramen run, Golf Course Road' },
-]
-
-// Conversations with messages the demo user has not opened yet.
-export const INITIAL_UNREAD = { 'evt-run': 2, 'dm-tara': 1 }
-
-// Lines the "other people" say back, so the chat feels alive without a server.
-export const CANNED_REPLIES = [
-  'Sounds good to me',
-  'Ha, noted',
-  'See you there!',
-  'Works for me',
-  'On my way soon',
-  'Perfect, thanks',
-  'Running five minutes late, save me a spot',
-  'Count me in',
-]

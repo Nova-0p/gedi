@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Star } from 'lucide-react'
 import Button from '../components/ui/Button.jsx'
@@ -8,15 +8,15 @@ import HostRequests from '../components/events/HostRequests.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { useEvents } from '../context/EventsContext.jsx'
 import { useNotifications } from '../context/NotificationsContext.jsx'
-import { useChat } from '../context/ChatContext.jsx'
 import { timeAgo } from '../utils/dates.js'
-import { getMyRole, getPhase } from '../utils/events.js'
+import { canStillReview, getMyRole, getPhase } from '../utils/events.js'
 
 /*
   DASHBOARD — "what am I part of?" (Discover answers "what is out there?")
 
-  We sort every event into one of four tabs, based on the signed-in user's
-  role in it and whether it has happened yet.
+  We load my plans from the server (GET /api/events/mine), then sort each
+  one into one of four tabs, based on the signed-in user's role in it and
+  whether it has happened yet.
 */
 
 const TABS = [
@@ -28,10 +28,18 @@ const TABS = [
 
 export default function Dashboard() {
   const { currentUser } = useUser()
-  const { events, hasReviewed } = useEvents()
+  const { events, loadMyEvents, hasReviewed } = useEvents()
   const { notifications } = useNotifications()
-  const { totalUnread } = useChat()
   const [tab, setTab] = useState('upcoming')
+  const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'error'
+
+  useEffect(() => {
+    loadMyEvents()
+      .then(() => setStatus('ready'))
+      .catch(() => setStatus('error'))
+    // loadMyEvents is recreated every render; we only want to load once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Sort my events into the four groups.
   const groups = { upcoming: [], hosting: [], pending: [], past: [] }
@@ -62,8 +70,12 @@ export default function Dashboard() {
     0,
   )
   const toReview = groups.past.filter(
-    (event) => event.checkedIn.includes(currentUser.id) && !hasReviewed(event.id),
+    (event) => event.checkedIn.includes(currentUser.id) && canStillReview(event) && !hasReviewed(event.id),
   )
+  // Every plan where I hold a seat and it was not cancelled has a group chat.
+  const chatCount = events.filter(
+    (event) => ['host', 'confirmed'].includes(getMyRole(event, currentUser.id)) && getPhase(event) !== 'cancelled',
+  ).length
 
   const visible = groups[tab]
   const firstName = currentUser.name.split(' ')[0]
@@ -89,14 +101,25 @@ export default function Dashboard() {
         </li>
         <li>
           <Link to="/messages">
-            <span className="stats__number">{String(totalUnread).padStart(2, '0')}</span>
-            <span className="label">unread messages</span>
+            <span className="stats__number">{String(chatCount).padStart(2, '0')}</span>
+            <span className="label">group chats</span>
           </Link>
         </li>
         <li>
           <Link to="/profile">
-            <span className="stats__number">{currentUser.reputation.average.toFixed(1)}</span>
-            <span className="label">rating from {currentUser.reputation.count} attendees</span>
+            {/* Like the profile page, no score until 3 different people have rated you:
+                with fewer, you could work out who gave which score. */}
+            {currentUser.reputation.count >= 3 ? (
+              <>
+                <span className="stats__number">{currentUser.reputation.average.toFixed(1)}</span>
+                <span className="label">rating from {currentUser.reputation.count} attendees</span>
+              </>
+            ) : (
+              <>
+                <span className="stats__number">—</span>
+                <span className="label">not enough ratings yet</span>
+              </>
+            )}
           </Link>
         </li>
       </ul>
@@ -130,7 +153,13 @@ export default function Dashboard() {
             ))}
           </div>
 
-          {visible.length === 0 ? (
+          {status === 'error' && (
+            <p className="field__error">Could not load your plans. Check your connection and reload the page.</p>
+          )}
+
+          {status === 'loading' && events.length === 0 ? (
+            <p className="label muted">Loading your plans…</p>
+          ) : visible.length === 0 ? (
             <EmptyState title="Nothing here yet." text="Plans you join or host will show up in this tab.">
               <Button to="/discover" variant="lime">
                 Find a plan
@@ -163,6 +192,7 @@ export default function Dashboard() {
           <h2 id="activity-title" className="section-title">
             Lately
           </h2>
+          {notifications.length === 0 && <p className="muted">Nothing new yet.</p>}
           <ul>
             {notifications.slice(0, 6).map((item) => (
               <li key={item.id}>

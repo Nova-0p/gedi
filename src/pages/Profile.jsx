@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { BadgeCheck, Ban, Flag, Pencil } from 'lucide-react'
+import { Flag, Pencil } from 'lucide-react'
 import Avatar from '../components/ui/Avatar.jsx'
 import Button from '../components/ui/Button.jsx'
 import EmptyState from '../components/ui/EmptyState.jsx'
@@ -10,6 +10,8 @@ import EventCard from '../components/events/EventCard.jsx'
 import { useUser } from '../context/UserContext.jsx'
 import { useEvents } from '../context/EventsContext.jsx'
 import { useNotifications } from '../context/NotificationsContext.jsx'
+import { useReport } from '../hooks/useReport.js'
+import { api } from '../api/client.js'
 import { INTERESTS } from '../data/categories.js'
 import { getPhase } from '../utils/events.js'
 
@@ -18,25 +20,66 @@ const MIN_REVIEWERS = 3
 
 /*
   PROFILE — one page for two cases:
-    /profile        → your own profile (with an Edit button)
-    /profile/u-tara → someone else's (with Report and Block)
+    /profile          → your own profile (with an Edit button)
+    /profile/6650c…   → someone else's (with Report)
+
+  The profile comes from the server (GET /api/users/:id), together with the
+  upcoming plans they host. Numbers like "plans attended" and the reputation
+  are worked out by the server from real check-ins and reviews.
 
   Notice there is no email or phone number anywhere: a public profile only
   holds what its owner chose to show.
 */
 export default function Profile() {
   const { userId } = useParams()
-  const { currentUser, getUser } = useUser()
-  const { events } = useEvents()
-  const { showToast } = useNotifications()
+  const { currentUser, setCurrentUser } = useUser()
+  const { events, rememberEvents } = useEvents()
+  const report = useReport()
   const [isEditing, setIsEditing] = useState(false)
+  const [profile, setProfile] = useState(null) // someone else's profile, once loaded
+  const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'missing' | 'error'
 
-  const user = userId ? getUser(userId) : currentUser
+  const profileId = userId || currentUser.id
+  const isMe = profileId === currentUser.id
+
+  useEffect(() => {
+    let ignore = false // set when the page moves on before the answer arrives
+    setStatus('loading')
+
+    api(`/users/${profileId}`)
+      .then((data) => {
+        if (ignore) return
+        rememberEvents(data) // the plans they host, for "Hosting next"
+        if (isMe) {
+          setCurrentUser(data.user) // fresh numbers for my own profile
+        } else {
+          setProfile(data.user)
+        }
+        setStatus('ready')
+      })
+      .catch((error) => {
+        if (!ignore) setStatus(error.status === 404 ? 'missing' : 'error')
+      })
+
+    return () => {
+      ignore = true
+    }
+    // The other functions are recreated every render; we only care when the profile changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profileId])
+
+  // My own profile is always in UserContext. Someone else's only once it has loaded
+  // (the id check stops the previous person showing while the next one loads).
+  const user = isMe ? currentUser : profile?.id === profileId ? profile : null
+
+  if (!user && status === 'loading') {
+    return <p className="loading label">Loading…</p>
+  }
 
   if (!user) {
     return (
       <div className="page page--narrow">
-        <EmptyState title="Nobody here by that name.">
+        <EmptyState title={status === 'missing' ? 'Nobody here by that name.' : 'Could not load this profile.'}>
           <Button to="/discover" variant="lime">
             Back to the map
           </Button>
@@ -45,7 +88,6 @@ export default function Profile() {
     )
   }
 
-  const isMe = user.id === currentUser.id
   const hosting = events.filter((event) => event.hostId === user.id && getPhase(event) === 'upcoming')
 
   return (
@@ -58,11 +100,9 @@ export default function Profile() {
           </p>
           <h1 className="page__title">
             {user.name}
-            {user.verified && <BadgeCheck className="profile__check" aria-label="Email verified" />}
           </h1>
-          <p className="profile__line">
-            {user.occupation} · {user.area}
-          </p>
+          {/* Skip whichever of the two is empty, so we never print "undefined". */}
+          <p className="profile__line">{[user.occupation, user.area].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="profile__actions">
           {isMe ? (
@@ -70,14 +110,9 @@ export default function Profile() {
               <Pencil /> {isEditing ? 'Close editor' : 'Edit profile'}
             </Button>
           ) : (
-            <>
-              <Button variant="ghost" size="sm" onClick={() => showToast('Reported. A moderator will take a look.')}>
-                <Flag /> Report
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => showToast(`${user.name.split(' ')[0]} is blocked.`)}>
-                <Ban /> Block
-              </Button>
-            </>
+            <Button variant="ghost" size="sm" onClick={() => report('user', user.id)}>
+              <Flag /> Report
+            </Button>
           )}
         </div>
       </header>
@@ -186,12 +221,17 @@ function ProfileEditor({ user, onDone }) {
     )
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     if (!name.trim()) return
-    updateProfile({ name: name.trim(), occupation: occupation.trim(), bio: bio.trim(), interests })
-    showToast('Profile saved.')
-    onDone()
+    try {
+      await updateProfile({ name: name.trim(), occupation: occupation.trim(), bio: bio.trim(), interests })
+      showToast('Profile saved.')
+      onDone()
+    } catch (error) {
+      // e.g. "interests: Pick at most 10 interests." — the form stays open to fix it.
+      showToast(error.message)
+    }
   }
 
   return (

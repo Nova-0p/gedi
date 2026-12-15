@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, BadgeCheck, CalendarDays, Flag, Lock, MapPin, Users } from 'lucide-react'
+import { ArrowLeft, CalendarDays, Flag, Lock, MapPin, Users } from 'lucide-react'
 import Avatar from '../components/ui/Avatar.jsx'
 import Button from '../components/ui/Button.jsx'
 import CategoryArt, { toneFor } from '../components/ui/CategoryArt.jsx'
@@ -9,8 +9,8 @@ import CommentSection from '../components/events/CommentSection.jsx'
 import EventMap from '../components/events/EventMap.jsx'
 import JoinPanel from '../components/events/JoinPanel.jsx'
 import { useUser } from '../context/UserContext.jsx'
-import { useEvents } from '../context/EventsContext.jsx'
-import { useNotifications } from '../context/NotificationsContext.jsx'
+import { useEvent } from '../hooks/useEvent.js'
+import { useReport } from '../hooks/useReport.js'
 import { getCategoryLabel } from '../data/categories.js'
 import { formatDay, formatTime } from '../utils/dates.js'
 import { getAttendeeIds, getMyRole, getPhase } from '../utils/events.js'
@@ -18,25 +18,29 @@ import { getAttendeeIds, getMyRole, getPhase } from '../utils/events.js'
 /*
   EVENT DETAILS — everything about one plan.
 
-  The id comes from the URL: /events/evt-bowling → useParams() gives
-  { eventId: 'evt-bowling' }, and we look that event up in context.
+  The id comes from the URL: /events/6650c… → useParams() gives
+  { eventId: '6650c…' }, and useEvent() loads that plan from the server.
 
   Two columns: the story of the plan on the left, the action box
   (join / leave / check in…) on the right.
 */
 export default function EventDetails() {
   const { eventId } = useParams()
-  const { getEvent } = useEvents()
+  const { event, status } = useEvent(eventId)
   const { currentUser, isLoggedIn, getUser } = useUser()
-  const { showToast } = useNotifications()
+  const report = useReport()
 
-  const event = getEvent(eventId)
+  if (!event && status === 'loading') {
+    return <p className="loading label">Loading…</p>
+  }
 
-  // New plans live in memory only, so a refresh can land on an id that no longer exists.
   if (!event) {
     return (
       <div className="page page--narrow">
-        <EmptyState title="We can't find that plan." text="It may have been removed, or the page was refreshed.">
+        <EmptyState
+          title={status === 'missing' ? "We can't find that plan." : 'Could not load this plan.'}
+          text={status === 'missing' ? 'Check the link, or find another plan on the map.' : 'Check your connection and reload the page.'}
+        >
           <Button to="/discover" variant="lime">
             Back to the map
           </Button>
@@ -153,7 +157,7 @@ export default function EventDetails() {
           ) : (
             <section className="comments">
               <h2 className="section-title">
-                Questions <span className="label muted">{event.comments.length}</span>
+                Questions <span className="label muted">{event.commentCount}</span>
               </h2>
               <p className="muted comments__note">Log in to read the questions and ask your own.</p>
               <Button to="/login" state={{ from: `/events/${event.id}` }} variant="line">
@@ -172,7 +176,7 @@ export default function EventDetails() {
             <span>
               <span className="label muted">Hosted by</span>
               <strong>
-                {host.name} {host.verified && <BadgeCheck size={16} aria-label="Email verified" />}
+                {host.name}
               </strong>
               <span className="muted">
                 {host.reputation.count >= 3
@@ -188,13 +192,12 @@ export default function EventDetails() {
             <p className="label muted">Approximate area. Always a public venue.</p>
           </div>
 
-          <button
-            type="button"
-            className="event__report label"
-            onClick={() => showToast('Reported. A moderator will take a look.')}
-          >
-            <Flag size={13} /> Report this plan
-          </button>
+          {/* Reports are saved under your account, so this needs a login. */}
+          {isLoggedIn && (
+            <button type="button" className="event__report label" onClick={() => report('event', event.id)}>
+              <Flag size={13} /> Report this plan
+            </button>
+          )}
         </aside>
       </div>
     </div>

@@ -1,7 +1,6 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Lock } from 'lucide-react'
-import Avatar from '../components/ui/Avatar.jsx'
 import Button from '../components/ui/Button.jsx'
 import CategoryArt, { toneFor } from '../components/ui/CategoryArt.jsx'
 import ChatThread from '../components/chat/ChatThread.jsx'
@@ -12,63 +11,54 @@ import { formatDay, timeAgo } from '../utils/dates.js'
 import { getAttendeeIds, getMyRole, getPhase } from '../utils/events.js'
 
 /*
-  MESSAGES — a list of conversations and one open thread.
+  MESSAGES — a list of group chats and one open thread.
 
-  Which conversations exist is DERIVED, not stored:
-    - a group chat for every plan where you hold a seat
-    - a direct chat for every accepted request
-  So leaving a plan removes its chat automatically — there is nothing to
-  keep in sync.
+  Which chats exist is DERIVED, not stored: there is a group chat for every
+  plan where you hold a seat. So leaving a plan removes its chat
+  automatically — there is nothing to keep in sync.
 
-  The URL decides which one is open: /messages/evt-run
+  The URL decides which one is open: /messages/<plan id>
 */
 export default function Messages() {
   const { conversationId } = useParams()
-  const { currentUser, getUser } = useUser()
-  const { events } = useEvents()
-  const { getMessages, unread, markRead, directChats, answerChatRequest } = useChat()
+  const { currentUser } = useUser()
+  const { events, loadMyEvents } = useEvents()
+  const { getMessages, loadHistory } = useChat()
+  const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'error'
+
+  // Load my plans from the server when the page opens.
+  useEffect(() => {
+    loadMyEvents()
+      .then(() => setStatus('ready'))
+      .catch(() => setStatus('error'))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // ----- build the list -----
-  const groupChats = events
+  const conversations = events
     .filter((event) => ['host', 'confirmed'].includes(getMyRole(event, currentUser.id)))
     .map((event) => ({
       id: event.id,
-      kind: 'group',
       title: event.title,
       subtitle: `${formatDay(event.startAt)} · ${getAttendeeIds(event).length} people`,
-      memberIds: getAttendeeIds(event),
       event,
       readOnly: getPhase(event) === 'cancelled',
     }))
+    // Most recently active first.
+    .sort((a, b) => lastActivity(getMessages(b.id)) - lastActivity(getMessages(a.id)))
 
-  const personalChats = directChats
-    .filter((chat) => chat.status === 'accepted')
-    .map((chat) => {
-      const person = getUser(chat.withUserId)
-      return {
-        id: chat.id,
-        kind: 'direct',
-        title: person.name,
-        subtitle: `Met at ${chat.sharedEvent}`,
-        memberIds: [currentUser.id, person.id],
-        person,
-        readOnly: false,
-      }
-    })
-
-  // Most recently active first.
-  const conversations = [...groupChats, ...personalChats].sort(
-    (a, b) => lastActivity(getMessages(b.id)) - lastActivity(getMessages(a.id)),
-  )
-  const requests = directChats.filter((chat) => chat.status === 'request')
   const open = conversations.find((conversation) => conversation.id === conversationId)
 
-  // Opening a conversation clears its unread count.
+  // Load each chat's history once, so the list can show its latest message.
+  // `chatIds` is a string, so this only runs again when the set of chats changes.
+  const chatIds = conversations.map((conversation) => conversation.id).sort().join(',')
   useEffect(() => {
-    if (open) markRead(open.id)
-    // markRead is recreated each render; we only care when the open chat changes.
+    if (!chatIds) return
+    for (const id of chatIds.split(',')) {
+      loadHistory(id).catch(() => {}) // just a preview; the open chat shows any error
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open?.id])
+  }, [chatIds])
 
   return (
     // On phones the class decides whether the list or the thread is showing.
@@ -77,32 +67,13 @@ export default function Messages() {
       <aside className="messages__list" aria-label="Conversations" data-lenis-prevent>
         <h1 className="messages__title">Messages</h1>
 
-        {requests.map((chat) => {
-          const person = getUser(chat.withUserId)
-          return (
-            <div key={chat.id} className="chat-request">
-              <Avatar user={person} size={36} />
-              <p>
-                <strong>{person.name}</strong> would like to message you.
-                <span className="label muted">You both went to {chat.sharedEvent}</span>
-              </p>
-              <div className="chat-request__actions">
-                <Button size="sm" variant="lime" onClick={() => answerChatRequest(chat.id, true)}>
-                  Accept
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => answerChatRequest(chat.id, false)}>
-                  Ignore
-                </Button>
-              </div>
-            </div>
-          )
-        })}
+        {status === 'loading' && conversations.length === 0 && <p className="label muted">Loading…</p>}
+        {status === 'error' && <p className="field__error">Could not load your chats. Try reloading the page.</p>}
 
         <ul>
           {conversations.map((conversation) => {
             const messages = getMessages(conversation.id)
             const last = messages[messages.length - 1]
-            const unreadCount = unread[conversation.id] || 0
 
             return (
               <li key={conversation.id}>
@@ -110,23 +81,18 @@ export default function Messages() {
                   to={`/messages/${conversation.id}`}
                   className={conversation.id === conversationId ? 'convo is-open' : 'convo'}
                 >
-                  {conversation.kind === 'group' ? (
-                    <span className="convo__art">
-                      <CategoryArt
-                        kind={conversation.event.art || conversation.event.category}
-                        tone={toneFor(conversation.id)}
-                      />
-                    </span>
-                  ) : (
-                    <Avatar user={conversation.person} size={44} />
-                  )}
+                  <span className="convo__art">
+                    <CategoryArt
+                      kind={conversation.event.art || conversation.event.category}
+                      tone={toneFor(conversation.id)}
+                    />
+                  </span>
                   <span className="convo__text">
                     <strong>{conversation.title}</strong>
                     <span className="muted">{last ? last.body : 'No messages yet — say hello.'}</span>
                   </span>
                   <span className="convo__meta">
                     {last && <span className="label muted">{timeAgo(last.sentAt)}</span>}
-                    {unreadCount > 0 && <span className="nav__badge">{unreadCount}</span>}
                   </span>
                 </Link>
               </li>
@@ -151,15 +117,9 @@ export default function Messages() {
                 <h2>{open.title}</h2>
                 <p className="label muted">{open.subtitle}</p>
               </div>
-              {open.kind === 'group' ? (
-                <Button to={`/events/${open.id}`} variant="line" size="sm">
-                  View plan
-                </Button>
-              ) : (
-                <Button to={`/profile/${open.person.id}`} variant="line" size="sm">
-                  Profile
-                </Button>
-              )}
+              <Button to={`/events/${open.id}`} variant="line" size="sm">
+                View plan
+              </Button>
             </header>
             <ChatThread conversation={open} />
           </>

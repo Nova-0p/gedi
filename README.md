@@ -2,6 +2,10 @@
 
 **Nobody to go with? Go anyway.**
 
+[![Live demo](https://img.shields.io/badge/Live%20demo-gedi--lzop.onrender.com-E5FC53?style=for-the-badge&labelColor=182C25)](https://gedi-lzop.onrender.com)
+
+**Try it live → [gedi-lzop.onrender.com](https://gedi-lzop.onrender.com)** (hosted on Render's free tier, so the first load can take up to a minute while the server wakes up)
+
 गedi (from *gedi* — a loop around town with no destination) is a location-based social app:
 pick a radius, find a small plan near you, join it, chat inside the app, show up, and rate each
 other anonymously afterwards.
